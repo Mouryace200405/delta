@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Delta
+GenericName=Markdown notes
+Comment=Notes, journal and knowledge graph over a local folder
+Exec=delta %U
+Icon=delta
+Terminal=false
+Categories=Utility;TextEditor;
+Keywords=notes;markdown;vault;journal;graph;delta;
+StartupNotify=true
+StartupWMClass=delta

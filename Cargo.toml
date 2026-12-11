@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/delta-core", "crates/delta-app", "crates/delta-android"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+
+[profile.dev]
+opt-level = 1
+
+# The release binary ships to users as one file: drop the symbol table, which
+# no one reads from a GUI app.
+[profile.release]
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2

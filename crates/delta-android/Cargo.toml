@@ -1,0 +1,50 @@
+[package]
+name = "delta-android"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+# Android loads `libmain.so` from the APK and calls `android_main` in it.
+[lib]
+name = "main"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+delta-app = { path = "../delta-app" }
+eframe = "0.29"
+
+# The glue crate must match the winit version eframe uses (0.30 -> 0.6).
+# Only the Android target needs it; on every other platform this crate is empty.
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", features = ["android-native-activity"] }
+# Already in the workspace through winit, used here for the clipboard and the
+# window's safe-area insets.
+jni = "0.22"
+
+# Everything `cargo apk` needs to build the APK. Nothing here is used by the
+# desktop build.
+[package.metadata.android]
+package = "dev.delta.app"
+apk_name = "delta"
+# Launcher icons live in `res/mipmap-*/ic_launcher.png`; without this line the
+# APK carries no icon and Android shows its own placeholder.
+resources = "res"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 34
+
+[package.metadata.android.application]
+label = "Delta"
+icon = "@mipmap/ic_launcher"
+
+# Self-signed test key, so `cargo apk build --release` produces an installable
+# APK. Reused for every build, which is what lets you upgrade in place on the
+# phone. Generated once with keytool; it lives outside the source tree.
+[package.metadata.android.signing.release]
+path = "/home/ivan/.android/delta-release.keystore"
+keystore_password = "deltatest"
+key_alias = "delta"
+key_password = "deltatest"

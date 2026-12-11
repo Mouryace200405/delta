@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Delta mark: one equilateral triangle, with a smaller, inverted triangle
+       cut out of it, so the band is even at all three corners.
+       Circumradius 26.88 (side 46.56), bounding box centred in the canvas,
+       counter at 42% — the same geometry `src/logo.rs` paints and rasterises. -->
+  <path fill="#e6b450" fill-rule="evenodd"
+        d="M32 11.8 L55.3 52.2 L8.7 52.2 Z M32 50.0 L22.2 33.1 L41.8 33.1 Z"/>
+</svg>

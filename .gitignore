@@ -1,0 +1,9 @@
+# Rust build output
+/target
+
+# Release binaries: they are uploaded to GitHub Releases, not committed.
+/delta.apk
+/dist/*.AppImage
+
+# Local note vault
+/vault

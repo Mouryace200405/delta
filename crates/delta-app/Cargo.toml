@@ -1,0 +1,26 @@
+[package]
+name = "delta-app"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "delta"
+path = "src/main.rs"
+
+[dependencies]
+delta-core = { path = "../delta-core" }
+chrono = "0.4"
+eframe = "0.29"
+# Only the decoders notes need; `image` is already in the tree via eframe.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+egui = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The desktop clipboard: arboard has no Android backend, so the phone build
+# leaves paste-from-clipboard-pixels out (see `ui_image`).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+# Reading notes aloud runs the Kitten TTS 2 Pico graph on ONNX Runtime; the
+# runtime is the one prebuilt binary the app links, and only on the desktop.
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "api-21", "tls-rustls"] }
