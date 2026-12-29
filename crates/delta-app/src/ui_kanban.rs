@@ -12,9 +12,11 @@ use crate::ui_journal::JournalDoc;
 use crate::ui_kit;
 use chrono::{Days, Local, NaiveDate, NaiveTime, Timelike};
 use delta_core::{Priority, Status, Todo, Vault};
-use egui::{Align, Color32, FontId, Layout, RichText, Sense, Stroke};
+use egui::{Align, Color32, FontId, Layout, Sense, Stroke};
 
 const CARD_HEIGHT: f32 = 56.0;
+/// Taller cards on a phone, so the tap target fits a fingertip.
+const COMPACT_CARD_HEIGHT: f32 = 68.0;
 const CARD_GAP: f32 = 6.0;
 const DETAIL_WIDTH: f32 = 296.0;
 const CHECKBOX_RIGHT: f32 = 26.0;
@@ -79,9 +81,42 @@ pub fn show(ui: &mut egui::Ui, vault: &Vault, docs: &mut DocsState, state: &mut 
     // The date and the counters take a second line on a phone instead of
     // running into the day controls.
     let narrow = ui.available_width() < 560.0;
-    ui.horizontal(|ui| {
-        ui_kit::section(ui, "kanban");
-        if !narrow {
+    if narrow {
+        // A phone: the title names the screen, and the day has its own row of
+        // big buttons underneath, so nothing is a tiny tap target.
+        ui.horizontal(|ui| {
+            ui_kit::section(ui, "board");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if day_button(ui, "Today", "go to today").clicked() && date != today {
+                    state.date = today;
+                }
+            });
+        });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if day_button(ui, "<", "previous day").clicked() {
+                if let Some(previous) = date.checked_sub_days(Days::new(1)) {
+                    state.date = previous;
+                }
+            }
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(date.format("%a, %d %b %Y").to_string())
+                        .size(12.0)
+                        .color(theme::text()),
+                )
+                .truncate(),
+            );
+            if day_button(ui, ">", "next day").clicked() {
+                if let Some(next) = date.checked_add_days(Days::new(1)) {
+                    state.date = next;
+                }
+            }
+        });
+        ui_kit::meta(ui, format!("{open} open · {done} done"));
+    } else {
+        ui.horizontal(|ui| {
+            ui_kit::section(ui, "kanban");
             ui_kit::meta(
                 ui,
                 format!(
@@ -89,37 +124,28 @@ pub fn show(ui: &mut egui::Ui, vault: &Vault, docs: &mut DocsState, state: &mut 
                     date.format("%A, %d %B %Y")
                 ),
             );
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui_kit::text_button(ui, "today", date == today).clicked() {
-                state.date = today;
-            }
-            if ui_kit::text_button(ui, ">", false)
-                .on_hover_text("next day")
-                .clicked()
-            {
-                if let Some(next) = date.checked_add_days(Days::new(1)) {
-                    state.date = next;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui_kit::text_button(ui, "today", date == today).clicked() {
+                    state.date = today;
                 }
-            }
-            if ui_kit::text_button(ui, "<", false)
-                .on_hover_text("previous day")
-                .clicked()
-            {
-                if let Some(previous) = date.checked_sub_days(Days::new(1)) {
-                    state.date = previous;
+                if ui_kit::text_button(ui, ">", false)
+                    .on_hover_text("next day")
+                    .clicked()
+                {
+                    if let Some(next) = date.checked_add_days(Days::new(1)) {
+                        state.date = next;
+                    }
                 }
-            }
+                if ui_kit::text_button(ui, "<", false)
+                    .on_hover_text("previous day")
+                    .clicked()
+                {
+                    if let Some(previous) = date.checked_sub_days(Days::new(1)) {
+                        state.date = previous;
+                    }
+                }
+            });
         });
-    });
-    if narrow {
-        ui_kit::meta(
-            ui,
-            format!(
-                "{} · {open} open · {done} done",
-                date.format("%a, %d %b %Y")
-            ),
-        );
     }
 
     // A day change reloads from the vault next frame.
@@ -141,7 +167,7 @@ pub fn show(ui: &mut egui::Ui, vault: &Vault, docs: &mut DocsState, state: &mut 
     if let Some(err) = &doc.error {
         let first = err.lines().next().unwrap_or(err).to_string();
         ui.add(egui::Label::new(
-            egui::RichText::new(first).size(10.0).color(theme::DANGER),
+            egui::RichText::new(first).size(10.0).color(theme::danger()),
         ))
         .on_hover_text(err.clone());
         ui.add_space(4.0);
@@ -213,8 +239,57 @@ pub fn show(ui: &mut egui::Ui, vault: &Vault, docs: &mut DocsState, state: &mut 
     });
 }
 
+/// A tall text button for a phone.
+fn day_button(ui: &mut egui::Ui, label: &str, tip: &str) -> egui::Response {
+    let text = egui::RichText::new(label).size(12.0).color(theme::text_dim());
+    ui.add(
+        egui::Button::new(text)
+            .fill(theme::bg_control())
+            .stroke(Stroke::NONE)
+            .rounding(theme::radius_control())
+            .min_size(egui::vec2(40.0, 36.0)),
+    )
+    .on_hover_text(tip)
+}
+
 /// The card composer, so a board can be filled without going to the day page.
 fn composer(ui: &mut egui::Ui, doc: &mut JournalDoc, state: &mut KanbanState) {
+    let narrow = ui.available_width() < 560.0;
+    if narrow {
+        // Phone: the field gets the full width, and its controls sit on the
+        // row below with room for a fingertip.
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut state.new_todo)
+                .hint_text("New card — Enter to save")
+                .desired_width(f32::INFINITY),
+        );
+        let mut add = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let code = state.new_priority.code().to_uppercase();
+            let color = theme::priority_color(state.new_priority);
+            if ui_kit::tag(ui, &code, color).clicked() {
+                state.new_priority = state.new_priority.next();
+            }
+            ui_kit::meta(ui, format!("priority: {}", state.new_priority.label().to_lowercase()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if day_button(ui, "Add card", "add it to To do").clicked() {
+                    add = true;
+                }
+            });
+        });
+        if add && !state.new_todo.trim().is_empty() {
+            let mut todo = Todo::new(state.new_todo.trim());
+            todo.priority = state.new_priority;
+            doc.day.todos.push(todo);
+            doc.touch();
+            state.new_todo.clear();
+            // Show the column the new card landed in.
+            state.column = Status::Todo;
+            state.selected = None;
+        }
+        return;
+    }
     ui.horizontal(|ui| {
         let code = state.new_priority.code().to_uppercase();
         let color = theme::priority_color(state.new_priority);
@@ -258,10 +333,10 @@ fn column_label(status: Status) -> &'static str {
 
 fn column_color(status: Status) -> Color32 {
     match status {
-        Status::Todo => theme::TEXT_FAINT,
-        Status::Doing => theme::ACCENT,
-        Status::Review => theme::WARN,
-        Status::Done => theme::OK,
+        Status::Todo => theme::text_faint(),
+        Status::Doing => theme::accent(),
+        Status::Review => theme::warn(),
+        Status::Done => theme::ok(),
     }
 }
 
@@ -272,9 +347,10 @@ fn holds(status: Status, todo: &Todo) -> bool {
 /// The four columns as a row of buttons, for a screen too narrow to lay them
 /// out side by side.
 fn column_tabs(ui: &mut egui::Ui, doc: &JournalDoc, state: &mut KanbanState) {
-    let width = ((ui.available_width() - 18.0) / 4.0).max(52.0);
+    let gap = 6.0;
+    let width = ((ui.available_width() - gap * 3.0) / 4.0).max(54.0);
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().item_spacing.x = gap;
         for status in Status::ALL {
             let count = doc
                 .day
@@ -283,29 +359,49 @@ fn column_tabs(ui: &mut egui::Ui, doc: &JournalDoc, state: &mut KanbanState) {
                 .filter(|todo| holds(status, todo))
                 .count();
             let selected = state.column == status;
-            let label = RichText::new(format!("{} {count}", status.label()))
-                .size(11.0)
-                .color(if selected {
-                    theme::TEXT
+            // Two lines per tab: the short column name, then its count. The
+            // full name ("In progress") is too wide for four tabs on a phone.
+            let short = match status {
+                Status::Todo => "To do",
+                Status::Doing => "Doing",
+                Status::Review => "Review",
+                Status::Done => "Done",
+            };
+            let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 52.0), Sense::click());
+            // Segmented tabs: neutral selected ink step, no outline.
+            ui.painter().rect_filled(
+                rect,
+                theme::radius_control(),
+                if selected {
+                    theme::bg_selected()
                 } else {
-                    theme::TEXT_DIM
-                });
-            let button = egui::Button::new(label)
-                .fill(if selected {
-                    theme::BG_ACTIVE
+                    theme::bg_control()
+                },
+            );
+            let name_color = if selected {
+                theme::text()
+            } else {
+                theme::text_dim()
+            };
+            ui.painter().text(
+                egui::pos2(rect.center().x, rect.top() + 17.0),
+                egui::Align2::CENTER_CENTER,
+                short,
+                egui::FontId::proportional(11.0),
+                name_color,
+            );
+            ui.painter().text(
+                egui::pos2(rect.center().x, rect.top() + 36.0),
+                egui::Align2::CENTER_CENTER,
+                count.to_string(),
+                egui::FontId::proportional(13.0),
+                if selected {
+                    column_color(status)
                 } else {
-                    theme::BG_CARD
-                })
-                .stroke(Stroke::new(
-                    1.0,
-                    if selected {
-                        column_color(status)
-                    } else {
-                        theme::LINE_SOFT
-                    },
-                ))
-                .rounding(egui::Rounding::ZERO);
-            if ui.add_sized(egui::vec2(width, 40.0), button).clicked() {
+                    theme::text_faint()
+                },
+            );
+            if response.clicked() {
                 state.column = status;
                 state.selected = None;
             }
@@ -323,7 +419,8 @@ fn single_column(ui: &mut egui::Ui, doc: &mut JournalDoc, state: &mut KanbanStat
         .iter()
         .filter(|todo| holds(status, todo))
         .count();
-    let height = (54.0 + count as f32 * (CARD_HEIGHT + CARD_GAP) + 40.0).max(220.0);
+    let height = (54.0 + count as f32 * (COMPACT_CARD_HEIGHT + CARD_GAP) + 40.0).max(220.0);
+    let hit = 40.0;
 
     let mut select = None;
     let mut toggle = None;
@@ -341,7 +438,7 @@ fn single_column(ui: &mut egui::Ui, doc: &mut JournalDoc, state: &mut KanbanStat
                     .circle_filled(dot.center(), 3.0, column_color(status));
                 ui_kit::section(ui, column_label(status));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui_kit::meta(ui, count.to_string());
+                    ui_kit::meta(ui, format!("{count} card(s)"));
                 });
             });
             ui.add_space(6.0);
@@ -353,7 +450,7 @@ fn single_column(ui: &mut egui::Ui, doc: &mut JournalDoc, state: &mut KanbanStat
                 }
                 empty = false;
                 let (card, response) = ui.allocate_exact_size(
-                    egui::vec2(width - 8.0, CARD_HEIGHT),
+                    egui::vec2(width - 8.0, COMPACT_CARD_HEIGHT),
                     Sense::click(),
                 );
                 paint_card(
@@ -367,7 +464,7 @@ fn single_column(ui: &mut egui::Ui, doc: &mut JournalDoc, state: &mut KanbanStat
                     let pos = response
                         .interact_pointer_pos()
                         .unwrap_or(card.center());
-                    if pos.x < card.left() + CHECKBOX_RIGHT {
+                    if pos.x < card.left() + hit {
                         toggle = Some(index);
                     } else {
                         select = Some(index);
@@ -377,13 +474,17 @@ fn single_column(ui: &mut egui::Ui, doc: &mut JournalDoc, state: &mut KanbanStat
             }
             if empty {
                 ui.add_space(2.0);
-                ui_kit::empty(ui, "no cards");
+                let hint = format!(
+                    "no cards in {} — pick another tab above",
+                    column_label(status)
+                );
+                ui_kit::empty(ui, &hint);
             }
 
             let rect = egui::Rect::from_min_size(ui.min_rect().min, egui::vec2(width, height));
             ui.painter().set(
                 surface,
-                egui::Shape::rect_filled(rect, egui::Rounding::ZERO, theme::BG_APP),
+                egui::Shape::rect_filled(rect, egui::Rounding::ZERO, theme::bg_app()),
             );
         },
     );
@@ -515,7 +616,7 @@ fn board(ui: &mut egui::Ui, doc: &mut JournalDoc, state: &mut KanbanState) {
                                     egui::Shape::rect_filled(
                                         rect,
                                         egui::Rounding::ZERO,
-                                        theme::BG_APP,
+                                        theme::bg_app(),
                                     ),
                                 );
                                 rect
@@ -550,8 +651,8 @@ fn board(ui: &mut egui::Ui, doc: &mut JournalDoc, state: &mut KanbanState) {
         if let Some((_, rect)) = slots.iter().find(|(_, rect)| rect.contains(pos)) {
             ui.painter().rect_stroke(
                 *rect,
-                egui::Rounding::ZERO,
-                Stroke::new(1.0, theme::ACCENT),
+                theme::radius_md(),
+                Stroke::new(1.0, theme::accent()),
             );
         }
         if let Some(todo) = doc.day.todos.get(index) {
@@ -560,11 +661,11 @@ fn board(ui: &mut egui::Ui, doc: &mut JournalDoc, state: &mut KanbanState) {
             let at = egui::pos2(pos.x + 10.0, pos.y - 10.0);
             ui.painter().rect_filled(
                 egui::Rect::from_min_size(at, galley.size() + egui::vec2(12.0, 6.0)),
-                egui::Rounding::ZERO,
-                theme::BG_ACTIVE,
+                theme::radius_sm(),
+                theme::bg_active(),
             );
             ui.painter()
-                .galley(at + egui::vec2(6.0, 3.0), galley, theme::TEXT);
+                .galley(at + egui::vec2(6.0, 3.0), galley, theme::text());
         }
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
@@ -590,32 +691,26 @@ fn board(ui: &mut egui::Ui, doc: &mut JournalDoc, state: &mut KanbanState) {
 
 /// A card: title, its time/due/priority line and the first line of its note.
 fn paint_card(ui: &egui::Ui, rect: egui::Rect, todo: &Todo, selected: bool, hovered: bool) {
+    // Flat card: one neutral fill step, no border. Selection adds the one
+    // accent mark at the leading edge instead of recolouring the whole card.
     let fill = if selected {
-        theme::BG_ACTIVE
+        theme::bg_selected()
     } else if hovered {
-        theme::BG_CARD
+        theme::bg_hover()
     } else {
-        theme::BG_PANEL
+        theme::bg_card()
     };
-    ui.painter().rect_filled(rect, egui::Rounding::ZERO, fill);
-    ui.painter().rect_stroke(
-        rect,
-        egui::Rounding::ZERO,
-        Stroke::new(
-            1.0,
-            if selected {
-                theme::ACCENT
-            } else {
-                theme::LINE_SOFT
-            },
-        ),
-    );
+    ui.painter().rect_filled(rect, theme::radius_card(), fill);
+    if selected {
+        let mark = egui::Rect::from_min_size(rect.min, egui::vec2(2.0, rect.height()));
+        ui.painter().rect_filled(mark, theme::radius_chip(), theme::accent());
+    }
 
     // The notch on the left is the card's checkbox.
     let notch = egui::pos2(rect.left() + 14.0, rect.top() + 16.0);
     if todo.done {
-        ui.painter().circle_filled(notch, 5.0, theme::OK);
-        let mark = Stroke::new(1.3, theme::BG_APP);
+        ui.painter().circle_filled(notch, 5.0, theme::ok());
+        let mark = Stroke::new(1.3, theme::bg_app());
         ui.painter().line_segment(
             [notch + egui::vec2(-2.6, 0.2), notch + egui::vec2(-0.6, 2.4)],
             mark,
@@ -626,7 +721,7 @@ fn paint_card(ui: &egui::Ui, rect: egui::Rect, todo: &Todo, selected: bool, hove
         );
     } else {
         ui.painter()
-            .circle_stroke(notch, 5.0, Stroke::new(1.0, theme::TEXT_FAINT));
+            .circle_stroke(notch, 5.0, Stroke::new(1.0, theme::text_faint()));
     }
 
     let painter = ui.painter().with_clip_rect(egui::Rect::from_min_max(
@@ -636,22 +731,22 @@ fn paint_card(ui: &egui::Ui, rect: egui::Rect, todo: &Todo, selected: bool, hove
     let left = rect.left() + 26.0;
 
     let title = ui.fonts(|fonts| fonts.layout_job(title_job(todo)));
-    painter.galley(egui::pos2(left, rect.top() + 6.0), title, theme::TEXT);
+    painter.galley(egui::pos2(left, rect.top() + 6.0), title, theme::text());
 
     let meta = ui.fonts(|fonts| fonts.layout_job(meta_job(todo)));
-    painter.galley(egui::pos2(left, rect.top() + 24.0), meta, theme::TEXT_FAINT);
+    painter.galley(egui::pos2(left, rect.top() + 24.0), meta, theme::text_faint());
 
     if !todo.note.trim().is_empty() {
         let note = ui.fonts(|fonts| fonts.layout_job(note_job(todo)));
-        painter.galley(egui::pos2(left, rect.top() + 39.0), note, theme::TEXT_FAINT);
+        painter.galley(egui::pos2(left, rect.top() + 39.0), note, theme::text_faint());
     }
 }
 
 fn title_job(todo: &Todo) -> egui::text::LayoutJob {
     let color = if todo.done {
-        theme::TEXT_FAINT
+        theme::text_faint()
     } else {
-        theme::TEXT
+        theme::text()
     };
     let mut job = egui::text::LayoutJob::single_section(
         todo.text.clone(),
@@ -674,10 +769,10 @@ fn title_job(todo: &Todo) -> egui::text::LayoutJob {
 fn meta_job(todo: &Todo) -> egui::text::LayoutJob {
     let mut parts: Vec<(String, Color32)> = Vec::new();
     if let Some(time) = todo.time {
-        parts.push((time.format("%H:%M").to_string(), theme::ACCENT_SOFT));
+        parts.push((time.format("%H:%M").to_string(), theme::accent_soft()));
     }
     if let Some(due) = todo.due {
-        parts.push((format!("due {}", due.format("%d %b")), theme::WARN));
+        parts.push((format!("due {}", due.format("%d %b")), theme::warn()));
     }
     parts.push((
         todo.priority.code().to_uppercase(),
@@ -694,7 +789,7 @@ fn meta_job(todo: &Todo) -> egui::text::LayoutJob {
                 0.0,
                 egui::TextFormat {
                     font_id: font.clone(),
-                    color: theme::TEXT_FAINT,
+                    color: theme::text_faint(),
                     ..Default::default()
                 },
             );
@@ -718,7 +813,7 @@ fn note_job(todo: &Todo) -> egui::text::LayoutJob {
         text,
         egui::TextFormat {
             font_id: FontId::new(9.5, egui::FontFamily::Proportional),
-            color: theme::TEXT_FAINT,
+            color: theme::text_faint(),
             ..Default::default()
         },
     );
@@ -739,28 +834,76 @@ fn details(ui: &mut egui::Ui, doc: &mut JournalDoc, state: &mut KanbanState) {
     let mut touched = false;
     let mut close = false;
     let mut delete = false;
+    let narrow = ui.available_width() < 640.0;
+
+    if narrow {
+        // Back to the board, in words and at fingertip size.
+        if day_button(ui, "< Board", "back to the board").clicked() {
+            close = true;
+        }
+        ui.add_space(4.0);
+    }
 
     ui_kit::card(ui, |ui| {
         ui.horizontal(|ui| {
             ui_kit::section(ui, "card");
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui_kit::remove_button(ui, "close card").clicked() {
-                    close = true;
-                }
-            });
+            if !narrow {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui_kit::remove_button(ui, "close card").clicked() {
+                        close = true;
+                    }
+                });
+            }
         });
 
         let todo = &mut doc.day.todos[index];
 
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            for status in Status::ALL {
-                if ui_kit::text_button(ui, status.label(), todo.status == status).clicked() {
-                    todo.set_status(status);
-                    touched = true;
+        if narrow {
+            // One row of four equal buttons, so the card's column is obvious
+            // and one tap to change.
+            ui.horizontal(|ui| {
+                let gap = 4.0;
+                let width = ((ui.available_width() - gap * 3.0) / 4.0).max(50.0);
+                ui.spacing_mut().item_spacing.x = gap;
+                for status in Status::ALL {
+                    let short = match status {
+                        Status::Todo => "To do",
+                        Status::Doing => "Doing",
+                        Status::Review => "Review",
+                        Status::Done => "Done",
+                    };
+                    let selected = todo.status == status;
+                    let text = egui::RichText::new(short).size(11.5).color(if selected {
+                        theme::text()
+                    } else {
+                        theme::text_dim()
+                    });
+                    // Segmented control: selected ink step, no outline.
+                    let button = egui::Button::new(text)
+                        .fill(if selected {
+                            theme::bg_selected()
+                        } else {
+                            theme::bg_control()
+                        })
+                        .stroke(Stroke::NONE)
+                        .rounding(theme::radius_control());
+                    if ui.add_sized(egui::vec2(width, 40.0), button).clicked() {
+                        todo.set_status(status);
+                        touched = true;
+                    }
                 }
-            }
-        });
+            });
+        } else {
+            ui.horizontal(|ui| {
+                for status in Status::ALL {
+                    if ui_kit::text_button(ui, status.label(), todo.status == status).clicked() {
+                        todo.set_status(status);
+                        touched = true;
+                    }
+                }
+            });
+        }
 
         ui.add_space(8.0);
         ui_kit::section(ui, "title");

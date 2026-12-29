@@ -5,7 +5,7 @@
 
 use crate::{theme, ui_editor, ui_kit};
 use chrono::{NaiveDate, NaiveTime, Timelike};
-use egui::{Align, Key, Layout, RichText, Sense, Stroke};
+use egui::{Align, Key, Layout, RichText, Rounding, Sense, Stroke};
 use std::time::Instant;
 use delta_core::{Journal, JournalSave, MorningItem, Priority, Todo, Vault};
 
@@ -87,7 +87,10 @@ impl JournalDoc {
     }
 }
 
-pub fn body(ui: &mut egui::Ui, vault: &Vault, doc: &mut JournalDoc) -> JournalAction {
+pub fn body(ui: &mut egui::Ui, vault: &Vault, doc: &mut JournalDoc, compact: bool) -> JournalAction {
+    if compact {
+        return phone_body(ui, vault, doc);
+    }
     let mut action = JournalAction::None;
     let mut touched = false;
     let template = vault.config().morning.clone();
@@ -143,7 +146,7 @@ pub fn body(ui: &mut egui::Ui, vault: &Vault, doc: &mut JournalDoc) -> JournalAc
         // One readable line, the full details on hover, instead of a dump.
         let first = err.lines().next().unwrap_or(err).to_string();
         ui.add(
-            egui::Label::new(RichText::new(first).size(10.0).color(theme::DANGER))
+            egui::Label::new(RichText::new(first).size(10.0).color(theme::danger()))
                 .sense(Sense::hover()),
         )
         .on_hover_text(err.clone());
@@ -168,6 +171,356 @@ pub fn body(ui: &mut egui::Ui, vault: &Vault, doc: &mut JournalDoc) -> JournalAc
     action
 }
 
+/// The phone form of a journal day: big touch targets, one control per line,
+/// and the free writing clearly last. Tapping a card field never reaches the
+/// editor below it.
+fn phone_body(ui: &mut egui::Ui, vault: &Vault, doc: &mut JournalDoc) -> JournalAction {
+    let mut action = JournalAction::None;
+    let mut touched = false;
+    let template = vault.config().morning.clone();
+    let date = doc.day.date;
+    let state = if doc.dirty_since.is_some() {
+        "unsaved"
+    } else if vault.has_journal(date) {
+        "saved"
+    } else {
+        "blank day"
+    };
+    let open = doc.day.open_todo_count();
+
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::Label::new(
+                RichText::new(date.format("%A").to_string())
+                    .size(16.0)
+                    .color(theme::text()),
+            )
+            .truncate(),
+        );
+    });
+    ui_kit::meta(ui, date.format("%d %b %Y").to_string());
+    if open > 0 {
+        ui_kit::meta(ui, format!("{open} open"));
+    }
+    ui_kit::meta(ui, state);
+    ui.add_space(4.0);
+    if touch_text(ui, "Open calendar", false).clicked() {
+        action = JournalAction::OpenCalendar;
+    }
+
+    if let Some(err) = &doc.error {
+        let first = err.lines().next().unwrap_or(err).to_string();
+        ui.add(
+            egui::Label::new(RichText::new(first).size(10.5).color(theme::danger()))
+                .sense(Sense::hover()),
+        )
+        .on_hover_text(err.clone());
+    }
+
+    ui.add_space(4.0);
+    ui_kit::hairline(ui);
+    ui.add_space(6.0);
+
+    egui::ScrollArea::vertical()
+        .id_salt(("journal-phone-scroll", date))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            phone_morning(ui, doc, &template, &mut touched);
+            phone_todos(ui, doc, &mut touched, &mut action);
+            journal_card(ui, date, doc, &mut touched, vault);
+            ui.add_space(12.0);
+        });
+
+    if touched {
+        doc.touch();
+    }
+    action
+}
+
+/// A 38×38 icon button for a fingertip.
+fn touch_icon(ui: &mut egui::Ui, icon: ui_kit::Icon, tip: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(38.0, 38.0), Sense::click());
+    if response.is_pointer_button_down_on() {
+        ui.painter()
+            .rect_filled(rect, theme::radius_sm(), theme::bg_active());
+    } else if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, theme::radius_sm(), theme::bg_hover());
+    }
+    let glyph = egui::Rect::from_center_size(rect.center(), egui::vec2(19.0, 19.0));
+    ui_kit::draw_icon(
+        ui.painter(),
+        glyph,
+        icon,
+        if response.hovered() {
+            theme::text()
+        } else {
+            theme::text_dim()
+        },
+    );
+    response.on_hover_text(tip)
+}
+
+fn touch_text(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
+    let text = RichText::new(label).size(12.0).color(if selected {
+        theme::text()
+    } else {
+        theme::text_dim()
+    });
+    ui.add(
+        egui::Button::new(text)
+            .fill(if selected {
+                theme::bg_selected()
+            } else {
+                theme::bg_control()
+            })
+            .stroke(Stroke::NONE)
+            .rounding(theme::radius_control())
+            .min_size(egui::vec2(0.0, 38.0)),
+    )
+}
+
+fn phone_morning(
+    ui: &mut egui::Ui,
+    doc: &mut JournalDoc,
+    template: &[String],
+    touched: &mut bool,
+) {
+    ui_kit::card(ui, |ui| {
+        ui_kit::section(ui, "morning");
+        ui_kit::meta(ui, "steps and statements for the start");
+        ui.add_space(6.0);
+
+        // Template steps that are not in the day yet: one tap adds them.
+        let mut suggestion = None;
+        for statement in template {
+            if doc.day.has_morning(statement) {
+                continue;
+            }
+            let label = ui.add(
+                egui::Label::new(
+                    RichText::new(format!("+ {statement}"))
+                        .size(12.0)
+                        .color(theme::text_dim()),
+                )
+                .sense(Sense::click()),
+            );
+            if label.clicked() {
+                suggestion = Some(statement.clone());
+            }
+            ui.add_space(2.0);
+        }
+        if let Some(statement) = suggestion {
+            doc.day
+                .morning
+                .push(MorningItem::new(statement, false));
+            *touched = true;
+        }
+        if !doc.day.morning.is_empty() {
+            ui.add_space(4.0);
+            ui_kit::hairline(ui);
+            ui.add_space(4.0);
+        }
+
+        let mut remove = None;
+        for index in 0..doc.day.morning.len() {
+            ui.horizontal(|ui| {
+                let item = &mut doc.day.morning[index];
+                let done = item.done;
+                let icon = if done {
+                    ui_kit::Icon::Check
+                } else {
+                    ui_kit::Icon::Circle
+                };
+                let tip = if done { "mark not done" } else { "mark done" };
+                if touch_icon(ui, icon, tip).clicked() {
+                    item.done = !done;
+                    *touched = true;
+                }
+                let width = (ui.available_width() - 42.0).max(60.0);
+                let edit = item_edit(ui, &mut item.text, width, done, "step or statement");
+                if edit.changed() {
+                    *touched = true;
+                }
+                if touch_icon(ui, ui_kit::Icon::Close, "remove step").clicked() {
+                    remove = Some(index);
+                }
+            });
+        }
+        if let Some(index) = remove {
+            doc.day.morning.remove(index);
+            *touched = true;
+        }
+
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - 44.0).max(60.0);
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut doc.new_statement)
+                    .hint_text("New step or statement")
+                    .desired_width(width),
+            );
+            let submitted = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            let plus = touch_icon(ui, ui_kit::Icon::Plus, "add statement");
+            if (submitted || plus.clicked()) && !doc.new_statement.trim().is_empty() {
+                doc.day
+                    .morning
+                    .push(MorningItem::new(doc.new_statement.trim(), false));
+                doc.new_statement.clear();
+                *touched = true;
+            }
+        });
+    });
+    ui.add_space(6.0);
+}
+
+fn phone_todos(
+    ui: &mut egui::Ui,
+    doc: &mut JournalDoc,
+    touched: &mut bool,
+    action: &mut JournalAction,
+) {
+    let open = doc.day.open_todo_count();
+    let done = doc
+        .day
+        .todos
+        .iter()
+        .filter(|todo| todo.done && !todo.text.trim().is_empty())
+        .count();
+
+    ui_kit::card(ui, |ui| {
+        ui_kit::section(ui, "todos");
+        ui_kit::meta(ui, format!("{open} open · {done} done"));
+        ui.add_space(6.0);
+
+        // ---- new todo: write it, then pick time and priority, then add ------ 
+        ui.add(
+            egui::TextEdit::singleline(&mut doc.new_todo)
+                .hint_text("New todo")
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(4.0);
+        let mut add = false;
+        ui.horizontal(|ui| {
+            if touch_icon(ui, ui_kit::Icon::Clock, "give this todo a time")
+                .on_hover_text("toggle a time")
+                .clicked()
+            {
+                doc.new_todo_has_time = !doc.new_todo_has_time;
+            }
+            if doc.new_todo_has_time {
+                let _ = crate::ui_pickers::time_picker(ui, &mut doc.new_todo_minutes);
+            }
+            let code = doc.new_todo_priority.code().to_uppercase();
+            let color = theme::priority_color(doc.new_todo_priority);
+            if ui_kit::tag(ui, &code, color).clicked() {
+                doc.new_todo_priority = doc.new_todo_priority.next();
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if touch_text(ui, "Add todo", false).clicked() {
+                    add = true;
+                }
+            });
+        });
+        if add && !doc.new_todo.trim().is_empty() {
+            let mut todo = Todo::new(doc.new_todo.trim());
+            todo.priority = doc.new_todo_priority;
+            if doc.new_todo_has_time {
+                let minutes = doc.new_todo_minutes.min(1439);
+                todo.time = NaiveTime::from_hms_opt(minutes / 60, minutes % 60, 0);
+            }
+            doc.day.todos.push(todo);
+            doc.new_todo.clear();
+            *touched = true;
+        }
+
+        ui.add_space(6.0);
+        if doc.day.todos.is_empty() {
+            ui_kit::empty(ui, "no todos yet — add one above");
+            return;
+        }
+        ui_kit::hairline(ui);
+
+        let mut order = doc.day.todo_order();
+        order.sort_by_key(|&index| doc.day.todos[index].done);
+        let mut remove = None;
+        for index in order {
+            let todo = &mut doc.day.todos[index];
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let done = todo.done;
+                let icon = if done {
+                    ui_kit::Icon::Check
+                } else {
+                    ui_kit::Icon::Circle
+                };
+                let tip = if done { "mark not done" } else {
+                    "mark done"
+                };
+                if touch_icon(ui, icon, tip).clicked() {
+                    todo.set_done(!done);
+                    *touched = true;
+                }
+                let width = (ui.available_width() - 42.0).max(60.0);
+                let done = todo.done;
+                let edit = item_edit(ui, &mut todo.text, width, done, "what needs doing?");
+                if edit.changed() {
+                    *touched = true;
+                }
+                if touch_icon(ui, ui_kit::Icon::Close, "remove todo").clicked() {
+                    remove = Some(index);
+                }
+            });
+            ui.horizontal(|ui| {
+                match todo.time {
+                    Some(time) => {
+                        let mut minutes = time.hour() * 60 + time.minute();
+                        let response = crate::ui_pickers::time_picker(ui, &mut minutes);
+                        if response.changed() {
+                            todo.time = NaiveTime::from_hms_opt(minutes / 60, minutes % 60, 0);
+                            *touched = true;
+                        }
+                        if touch_icon(ui, ui_kit::Icon::Close, "no time").clicked() {
+                            todo.time = None;
+                            *touched = true;
+                        }
+                    }
+                    None => {
+                        if touch_icon(ui, ui_kit::Icon::Clock, "give this todo a time").clicked() {
+                            todo.time = NaiveTime::from_hms_opt(9, 0, 0);
+                            *touched = true;
+                        }
+                    }
+                }
+                let code = todo.priority.code().to_uppercase();
+                let color = theme::priority_color(todo.priority);
+                if ui_kit::tag(ui, &code, color).clicked() {
+                    todo.priority = todo.priority.next();
+                    *touched = true;
+                }
+            });
+            ui.add_space(4.0);
+            ui_kit::hairline(ui);
+        }
+        if let Some(index) = remove {
+            doc.day.todos.remove(index);
+            *touched = true;
+        }
+
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if touch_text(ui, "Calendar", false).clicked() {
+                *action = JournalAction::OpenCalendar;
+            }
+            if done > 0 && touch_text(ui, "Clear done", false).clicked() {
+                doc.day.todos.retain(|todo| !todo.done);
+                *touched = true;
+            }
+        });
+    });
+    ui.add_space(6.0);
+}
+
 fn morning_card(ui: &mut egui::Ui, doc: &mut JournalDoc, template: &[String], touched: &mut bool) {
     card(ui, "morning", "steps and statements for the start", |ui| {
         let mut suggestion = None;
@@ -184,7 +537,7 @@ fn morning_card(ui: &mut egui::Ui, doc: &mut JournalDoc, template: &[String], to
                     egui::Label::new(
                         RichText::new(statement)
                             .size(11.5)
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::text_faint()),
                     )
                     .sense(Sense::click()),
                 );
@@ -288,16 +641,16 @@ fn todo_card(
         // ---- composer: time, priority and text on one line -----------------
         ui.horizontal(|ui| {
             let tint = if doc.new_todo_has_time {
-                theme::ACCENT
+                theme::accent()
             } else {
-                theme::TEXT_FAINT
+                theme::text_faint()
             };
             if ui_kit::icon_button_tinted(
                 ui,
                 ui_kit::Icon::Clock,
                 "give this todo a time",
                 tint,
-                theme::TEXT,
+                theme::text(),
             )
             .clicked()
             {
@@ -506,9 +859,9 @@ fn item_edit(
     hint: &str,
 ) -> egui::Response {
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let color = if done { theme::TEXT_FAINT } else { theme::TEXT };
+    let color = if done { theme::text_faint() } else { theme::text() };
     let strike = if done {
-        Stroke::new(1.0, theme::TEXT_FAINT)
+        Stroke::new(1.0, theme::text_faint())
     } else {
         Stroke::NONE
     };
@@ -587,11 +940,11 @@ mod tests {
             egui::CentralPanel::default()
                 .frame(
                     egui::Frame::none()
-                        .fill(theme::BG_APP)
+                        .fill(theme::bg_app())
                         .inner_margin(egui::Margin::symmetric(14.0, 12.0)),
                 )
                 .show(ctx, |ui| {
-                    body(ui, vault, doc);
+                    body(ui, vault, doc, false);
                 });
         })
     }

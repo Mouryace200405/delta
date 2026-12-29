@@ -170,6 +170,163 @@ fn clipboard_set(text: &str) -> bool {
     .unwrap_or(false)
 }
 
+/// First `content://` or `file://` URI named in clipboard text or HTML.
+fn uri_in_clip_text(text: &str) -> Option<String> {
+    for scheme in ["content://", "file://"] {
+        if let Some(start) = text.find(scheme) {
+            let rest = &text[start..];
+            let end = rest
+                .find(|ch: char| {
+                    matches!(ch, '"' | '\'' | ')' | '>' | '<' | ' ' | '\n' | '\r' | '\t')
+                })
+                .unwrap_or(rest.len());
+            if end > scheme.len() {
+                return Some(rest[..end].to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Encoded bytes of a picture on the system clipboard. A copied picture on
+/// Android is a content URI; read it through the ContentResolver and hand the
+/// bytes to the app, which decodes them with the image crate. Apps that copy
+/// an image as HTML or text that names its URI are read too. None when the
+/// clip holds text only.
+fn clipboard_picture_bytes() -> Option<Vec<u8>> {
+    with_env(|env, activity| {
+        let service = env.new_string("clipboard")?;
+        let manager = env
+            .call_method(
+                activity,
+                jni_str!("getSystemService"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                &[JValue::Object(service.as_ref())],
+            )?
+            .l()?;
+        if manager.is_null() {
+            return Ok(None);
+        }
+        let clip = env
+            .call_method(
+                &manager,
+                jni_str!("getPrimaryClip"),
+                jni_sig!("()Landroid/content/ClipData;"),
+                &[],
+            )?
+            .l()?;
+        if clip.is_null() {
+            return Ok(None);
+        }
+        let item = env
+            .call_method(
+                &clip,
+                jni_str!("getItemAt"),
+                jni_sig!("(I)Landroid/content/ClipData$Item;"),
+                &[JValue::Int(0)],
+            )?
+            .l()?;
+        if item.is_null() {
+            return Ok(None);
+        }
+        let mut uri = env
+            .call_method(
+                &item,
+                jni_str!("getUri"),
+                jni_sig!("()Landroid/net/Uri;"),
+                &[],
+            )?
+            .l()?;
+        if uri.is_null() {
+            // Some apps copy a picture only as HTML (`<img src="content://…">`)
+            // or as text that names the URI. Read that URI instead.
+            let mut text = env
+                .call_method(
+                    &item,
+                    jni_str!("getHtmlText"),
+                    jni_sig!("()Ljava/lang/String;"),
+                    &[],
+                )?
+                .l()?;
+            if text.is_null() {
+                text = env
+                    .call_method(
+                        &item,
+                        jni_str!("getText"),
+                        jni_sig!("()Ljava/lang/String;"),
+                        &[],
+                    )?
+                    .l()?;
+            }
+            if !text.is_null() {
+                let text = unsafe { JString::from_raw(env, text.into_raw()) };
+                let text: String = text.mutf8_chars(env)?.into();
+                if let Some(found) = uri_in_clip_text(&text) {
+                    let found = env.new_string(found)?;
+                    uri = env
+                        .call_static_method(
+                            jni_str!("android/net/Uri"),
+                            jni_str!("parse"),
+                            jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                            &[JValue::Object(found.as_ref())],
+                        )?
+                        .l()?;
+                }
+            }
+        }
+        if uri.is_null() {
+            return Ok(None);
+        }
+        let resolver = env
+            .call_method(
+                activity,
+                jni_str!("getContentResolver"),
+                jni_sig!("()Landroid/content/ContentResolver;"),
+                &[],
+            )?
+            .l()?;
+        if resolver.is_null() {
+            return Ok(None);
+        }
+        let stream = env
+            .call_method(
+                &resolver,
+                jni_str!("openInputStream"),
+                jni_sig!("(Landroid/net/Uri;)Ljava/io/InputStream;"),
+                &[JValue::Object(&uri)],
+            )?
+            .l()?;
+        if stream.is_null() {
+            return Ok(None);
+        }
+
+        let buffer = env.new_byte_array(16 * 1024)?;
+        let mut out: Vec<u8> = Vec::new();
+        loop {
+            let read = env
+                .call_method(
+                    &stream,
+                    jni_str!("read"),
+                    jni_sig!("([B)I"),
+                    &[JValue::Object(buffer.as_ref())],
+                )?
+                .i()?;
+            if read <= 0 {
+                break;
+            }
+            let mut chunk = vec![0i8; read as usize];
+            buffer.get_region(env, 0, &mut chunk)?;
+            out.extend(chunk.into_iter().map(|byte| byte as u8));
+            if out.len() > 64 * 1024 * 1024 {
+                break;
+            }
+        }
+        let _ = env.call_method(&stream, jni_str!("close"), jni_sig!("()V"), &[]);
+        Ok(if out.is_empty() { None } else { Some(out) })
+    })
+    .flatten()
+}
+
 /// `android.view.WindowInsets.Type.ime()`: the bit that names the keyboard.
 const IME: i32 = 8;
 
@@ -342,17 +499,16 @@ pub fn android_main(app: AndroidApp) {
     std::env::set_var("XDG_CONFIG_HOME", data.join("config"));
     std::env::set_var("HOME", &data);
 
-    let vault = data.join("vault");
-    if let Err(err) = std::fs::create_dir_all(&vault) {
-        eprintln!("Delta could not create {}: {err}", vault.display());
-        return;
-    }
+    // No vault is pinned here: the first start shows the welcome page, where
+    // the user opens an existing folder or creates a vault. The last vault
+    // used is remembered in the app's config folder, and opens next time.
 
     // The system clipboard and the window's safe areas both need the activity.
     VM.store(app.vm_as_ptr(), Ordering::Relaxed);
     ACTIVITY.store(app.activity_as_ptr(), Ordering::Relaxed);
     delta_app::install_clipboard(clipboard_get);
     delta_app::install_clipboard_set(clipboard_set);
+    delta_app::install_clipboard_picture(clipboard_picture_bytes);
 
     // The insets only appear once the window has been laid out; give it a
     // moment rather than guessing at the status bar height. A zero reading
@@ -382,7 +538,7 @@ pub fn android_main(app: AndroidApp) {
         builder.with_android_app(activity.clone());
     });
 
-    if let Err(err) = delta_app::run_with(Some(vault), Some(hook)) {
+    if let Err(err) = delta_app::run_with(None, Some(hook)) {
         eprintln!("Delta could not start: {err}");
     }
 }

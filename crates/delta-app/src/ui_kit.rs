@@ -1,5 +1,9 @@
-//! Small shared widgets so every panel uses the same type scale, colours and
-//! spacing. Everything here is flat: 1px hairlines, no rounding.
+//! Small shared widgets so every panel uses the same type scale, colours,
+//! radii and spacing from the flat design tokens in `theme.rs`.
+//!
+//! Flat, not boxed: sections are grouped with whitespace, not nested cards.
+//! Controls use `radius_control`; floating surfaces are the only ones with a
+//! shadow. Style lives here, never at the call site.
 //!
 //! Icons are painted as vectors instead of glyphs: the bundled Plex/Lilex fonts
 //! have no symbol coverage, and font fallback made the old glyph buttons
@@ -37,9 +41,8 @@ pub enum Icon {
 pub fn section(ui: &mut egui::Ui, text: &str) {
     ui.label(
         RichText::new(text.to_uppercase())
-            .size(9.0)
-            .family(theme::display_family())
-            .color(theme::TEXT_FAINT),
+            .size(9.5)
+            .color(theme::text_faint()),
     );
 }
 
@@ -49,7 +52,7 @@ pub fn meta(ui: &mut egui::Ui, text: impl Into<String>) {
         RichText::new(text.into())
             .size(theme::META_SIZE)
             .monospace()
-            .color(theme::TEXT_FAINT),
+            .color(theme::text_faint()),
     );
 }
 
@@ -59,7 +62,7 @@ pub fn title(ui: &mut egui::Ui, text: impl Into<String>, size: f32) {
         RichText::new(text.into())
             .size(size)
             .family(theme::display_family())
-            .color(theme::TEXT),
+            .color(theme::text()),
     );
 }
 
@@ -68,7 +71,7 @@ pub fn hairline(ui: &mut egui::Ui) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, Rounding::ZERO, theme::LINE_SOFT);
+        .rect_filled(rect, Rounding::ZERO, theme::line_soft());
 }
 
 /// Small coloured dot for the status bar.
@@ -85,28 +88,29 @@ pub fn icon(ui: &mut egui::Ui, icon: Icon, color: Color32) {
 
 /// The one remove affordance used by every list row and tab: a 20×20 painted
 /// cross at the row's trailing edge, with the same hover fill everywhere.
-pub fn remove_button(ui: &mut egui::Ui, tooltip: &str) -> Response {
+/// Close and dismiss icons never carry a tooltip; the cross states the action.
+pub fn remove_button(ui: &mut egui::Ui, _tooltip: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), Sense::click());
     if response.hovered() {
         ui.painter()
-            .rect_filled(rect, Rounding::ZERO, theme::BG_ACTIVE);
+            .rect_filled(rect, theme::radius_control(), theme::bg_hover());
     }
     draw_icon(
         ui.painter(),
         rect,
         Icon::Close,
         if response.hovered() {
-            theme::TEXT
+            theme::text()
         } else {
-            theme::TEXT_FAINT
+            theme::text_faint()
         },
     );
-    response.on_hover_text(tooltip)
+    response
 }
 
 /// Borderless painted icon button, 18×18 with a hover fill.
 pub fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> Response {
-    icon_button_tinted(ui, icon, tooltip, theme::TEXT_FAINT, theme::TEXT)
+    icon_button_tinted(ui, icon, tooltip, theme::text_faint(), theme::text())
 }
 
 /// Icon button with explicit colours, e.g. accent when a state is on.
@@ -120,7 +124,7 @@ pub fn icon_button_tinted(
     let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), Sense::click());
     if response.hovered() {
         ui.painter()
-            .rect_filled(rect, Rounding::ZERO, theme::BG_CARD);
+            .rect_filled(rect, theme::radius_sm(), theme::bg_hover());
     }
     draw_icon(
         ui.painter(),
@@ -136,18 +140,17 @@ pub fn text_button(ui: &mut egui::Ui, label: &str, active: bool) -> Response {
     let label =
         RichText::new(label)
             .size(11.0)
-            .color(if active { theme::TEXT } else { theme::TEXT_DIM });
+            .color(if active { theme::text() } else { theme::text_dim() });
     ui.add(egui::Button::new(label).frame(false))
 }
 
-/// A flat, collapsible group for the settings page: a quiet uppercase label in
-/// front of the controls, so long pages stay scannable.
+/// A flat, collapsible group for the settings page: whitespace and a quiet
+/// sans label in front of the controls, never a box around them.
 pub fn group(ui: &mut egui::Ui, title: &str, open: bool, add: impl FnOnce(&mut egui::Ui)) {
     egui::CollapsingHeader::new(
         RichText::new(title.to_uppercase())
-            .size(9.0)
-            .family(theme::display_family())
-            .color(theme::TEXT_FAINT),
+            .size(9.5)
+            .color(theme::text_faint()),
     )
     .id_salt(title)
     .default_open(open)
@@ -161,13 +164,13 @@ pub fn group(ui: &mut egui::Ui, title: &str, open: bool, add: impl FnOnce(&mut e
 /// One label/value row plus a control that spans the panel width.
 pub fn slider_row(ui: &mut egui::Ui, label: &str, value: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(10.0).color(theme::TEXT_DIM));
+        ui.label(RichText::new(label).size(10.0).color(theme::text_dim()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
                 RichText::new(value)
                     .size(9.5)
                     .monospace()
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::text_faint()),
             );
         });
     });
@@ -176,31 +179,57 @@ pub fn slider_row(ui: &mut egui::Ui, label: &str, value: &str, add: impl FnOnce(
     ui.add_space(3.0);
 }
 
-/// Panel surface with a hairline border and uniform padding.
+/// Flat group: whitespace, not a box. No fill, no outline, no nested card.
 pub fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::none()
-        .fill(theme::BG_PANEL)
-        .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-        .inner_margin(egui::Margin::symmetric(12.0, 10.0))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui);
-        });
+    ui.vertical(|ui| {
+        ui.set_width(ui.available_width());
+        add(ui);
+    });
+    ui.add_space(theme::SPACE_SM);
+}
+
+/// Primary button: the one brand fill, on-brand text, control radius. Style
+/// stays in the primitive; call sites pass only the label.
+pub fn primary_button(ui: &mut egui::Ui, label: &str) -> Response {
+    ui.add(
+        egui::Button::new(RichText::new(label).size(11.5).color(theme::on_brand()))
+            .fill(theme::accent())
+            .stroke(Stroke::NONE)
+            .rounding(theme::radius_control()),
+    )
+}
+
+/// Destructive button: danger ink on the soft control fill.
+pub fn danger_button(ui: &mut egui::Ui, label: &str) -> Response {
+    ui.add(
+        egui::Button::new(RichText::new(label).size(11.5).color(theme::danger()))
+            .fill(theme::bg_control())
+            .stroke(Stroke::NONE)
+            .rounding(theme::radius_control()),
+    )
+}
+
+/// Borderless ghost button for low-emphasis actions.
+pub fn ghost_button(ui: &mut egui::Ui, label: &str) -> Response {
+    ui.add(
+        egui::Button::new(RichText::new(label).size(11.5).color(theme::text_dim())).frame(false),
+    )
 }
 
 /// A quiet empty state: one line of text, no illustration.
 pub fn empty(ui: &mut egui::Ui, text: &str) {
     ui.add_space(2.0);
-    ui.label(RichText::new(text).size(10.5).color(theme::TEXT_FAINT));
+    ui.label(RichText::new(text).size(10.5).color(theme::text_faint()));
 }
 
-/// Small status pill, used for priorities.
+/// Small status badge: soft fill, no outline, chip radius. Status colour stays
+/// in the label; the fill stays neutral.
 pub fn tag(ui: &mut egui::Ui, label: &str, color: Color32) -> Response {
     ui.add(
         egui::Button::new(RichText::new(label).size(9.5).color(color))
-            .fill(theme::BG_PANEL)
-            .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-            .rounding(Rounding::ZERO),
+            .fill(theme::bg_control())
+            .stroke(Stroke::NONE)
+            .rounding(theme::radius_chip()),
     )
 }
 
@@ -210,7 +239,7 @@ pub fn shortcut(ui: &mut egui::Ui, keys: &str) {
         RichText::new(keys)
             .size(9.0)
             .monospace()
-            .color(theme::TEXT_FAINT),
+            .color(theme::text_faint()),
     );
 }
 

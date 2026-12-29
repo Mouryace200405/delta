@@ -161,18 +161,31 @@ impl ExplorerState {
         });
 
         ui.add_space(4.0);
-        if ui
-            .add(
-                egui::TextEdit::singleline(&mut self.filter)
-                    .id(filter_id)
-                    .hint_text("search the whole vault…")
-                    .desired_width(f32::INFINITY),
-            )
-            .changed()
-        {
+        // Search is borderless, with a hairline that turns accent on focus.
+        let search = ui.add(
+            egui::TextEdit::singleline(&mut self.filter)
+                .id(filter_id)
+                .frame(false)
+                .hint_text("search the whole vault…")
+                .desired_width(f32::INFINITY),
+        );
+        let underline = egui::Rect::from_min_max(
+            egui::pos2(search.rect.left(), search.rect.bottom()),
+            egui::pos2(search.rect.right(), search.rect.bottom() + 1.0),
+        );
+        ui.painter().rect_filled(
+            underline,
+            Rounding::ZERO,
+            if search.has_focus() {
+                theme::accent()
+            } else {
+                theme::line_soft()
+            },
+        );
+        if search.changed() {
             self.last_filter.clear();
         }
-        ui.add_space(4.0);
+        ui.add_space(6.0);
 
         if self.last_filter != self.filter {
             self.last_filter = self.filter.clone();
@@ -623,12 +636,12 @@ impl ExplorerState {
                 ui.label(
                     RichText::new(format!("Delete {}?", path.display()))
                         .size(12.0)
-                        .color(theme::TEXT),
+                        .color(theme::text()),
                 );
                 ui.label(
                     RichText::new("The file is removed from the vault.")
                         .size(10.0)
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
@@ -675,7 +688,7 @@ impl ExplorerState {
                 ui.label(
                     RichText::new("Folder name")
                         .size(10.5)
-                        .color(theme::TEXT_DIM),
+                        .color(theme::text_dim()),
                 );
                 let entry = ui.add(
                     egui::TextEdit::singleline(&mut name)
@@ -736,12 +749,12 @@ impl ExplorerState {
                         rel.display()
                     ))
                     .size(12.0)
-                    .color(theme::TEXT),
+                    .color(theme::text()),
                 );
                 ui.label(
                     RichText::new("Everything inside is removed from the vault.")
                         .size(10.0)
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
@@ -888,7 +901,7 @@ mod tests {
             .find(|section| section.format.background != Color32::TRANSPARENT)
             .expect("the match is its own coloured section");
         assert_eq!(&job.text[marked.byte_range.clone()], "image");
-        assert_eq!(marked.format.color, theme::ACCENT);
+        assert_eq!(marked.format.color, theme::accent());
     }
 }
 
@@ -913,17 +926,17 @@ fn tree_row(
     let painter = ui.painter();
 
     if selected {
-        painter.rect_filled(rect, Rounding::ZERO, theme::BG_CARD);
+        painter.rect_filled(rect, theme::radius_surface(), theme::bg_selected());
         painter.rect_filled(
             Rect::from_min_max(
                 egui::pos2(rect.left(), rect.top() + 2.0),
                 egui::pos2(rect.left() + 2.0, rect.bottom() - 2.0),
             ),
             Rounding::ZERO,
-            theme::ACCENT,
+            theme::accent(),
         );
     } else if hovered {
-        painter.rect_filled(rect, Rounding::ZERO, theme::BG_CARD);
+        painter.rect_filled(rect, theme::radius_surface(), theme::bg_hover());
     }
 
     // Quiet indent guides keep nested notes readable without heavy borders.
@@ -934,14 +947,14 @@ fn tree_row(
                 egui::pos2(x, rect.top() + 4.0),
                 egui::pos2(x, rect.bottom() - 4.0),
             ],
-            Stroke::new(1.0, theme::LINE_SOFT),
+            Stroke::new(1.0, theme::line_soft()),
         );
     }
 
     let mut x = rect.left() + 7.0 + depth as f32 * 13.0;
     if let Some(expanded) = chevron {
         let c = egui::pos2(x + 4.0, rect.center().y);
-        let stroke = Stroke::new(1.2, theme::TEXT_FAINT);
+        let stroke = Stroke::new(1.2, theme::text_faint());
         if expanded {
             painter.line_segment(
                 [egui::pos2(c.x - 3.0, c.y - 1.5), egui::pos2(c.x, c.y + 1.5)],
@@ -965,11 +978,11 @@ fn tree_row(
     }
 
     let icon_color = if selected {
-        theme::ACCENT
+        theme::accent()
     } else if hovered {
-        theme::TEXT_DIM
+        theme::text_dim()
     } else {
-        theme::TEXT_FAINT
+        theme::text_faint()
     };
     ui_kit::draw_icon(
         painter,
@@ -994,13 +1007,13 @@ fn tree_row(
             let over = pointer.is_some_and(|point| action_rect.contains(point));
             if over {
                 ui.painter()
-                    .rect_filled(action_rect, Rounding::ZERO, theme::BG_ACTIVE);
+                    .rect_filled(action_rect, theme::radius_surface(), theme::bg_hover());
             }
             ui_kit::draw_icon(
                 ui.painter(),
                 action_rect,
                 *action,
-                if over { theme::TEXT } else { theme::TEXT_DIM },
+                if over { theme::text() } else { theme::text_dim() },
             );
             if over {
                 response.clone().on_hover_text(*tip);
@@ -1032,16 +1045,16 @@ fn tree_row(
                 Align2::RIGHT_CENTER,
                 trailing,
                 FontId::monospace(9.0),
-                theme::TEXT_FAINT,
+                theme::text_faint(),
             );
         }
     }
 
     let label_right = (rect.right() - 6.0 - reserved).max(x + 10.0);
     let label_color = if selected {
-        theme::TEXT
+        theme::text()
     } else {
-        theme::TEXT_DIM
+        theme::text_dim()
     };
     let galley = ui.fonts(|fonts| {
         fonts.layout_job(highlight_job(
@@ -1095,8 +1108,8 @@ fn highlight_job(text: &str, query: &str, font: FontId, color: Color32) -> Layou
                 TextFormat::simple(font.clone(), color),
             );
         }
-        let mut marked = TextFormat::simple(font.clone(), theme::ACCENT);
-        marked.background = theme::ACCENT.gamma_multiply(0.16);
+        let mut marked = TextFormat::simple(font.clone(), theme::accent());
+        marked.background = theme::accent().gamma_multiply(0.16);
         job.append(&text[range.clone()], 0.0, marked);
         cursor = range.end;
     }
@@ -1112,7 +1125,8 @@ fn hit_row(ui: &mut egui::Ui, title: &str, snippet: &str, query: &str) -> egui::
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 34.0), Sense::click());
     if response.hovered() {
-        ui.painter().rect_filled(rect, Rounding::ZERO, theme::BG_CARD);
+        ui.painter()
+            .rect_filled(rect, theme::radius_surface(), theme::bg_hover());
     }
 
     let left = rect.left() + 8.0;
@@ -1122,7 +1136,7 @@ fn hit_row(ui: &mut egui::Ui, title: &str, snippet: &str, query: &str) -> egui::
             title,
             query,
             FontId::proportional(11.5),
-            theme::TEXT_DIM,
+            theme::text_dim(),
         ))
     });
     let snippet_galley = ui.fonts(|fonts| {
@@ -1130,7 +1144,7 @@ fn hit_row(ui: &mut egui::Ui, title: &str, snippet: &str, query: &str) -> egui::
             &flat,
             query,
             FontId::proportional(9.5),
-            theme::TEXT_FAINT,
+            theme::text_faint(),
         ))
     });
 
@@ -1141,12 +1155,12 @@ fn hit_row(ui: &mut egui::Ui, title: &str, snippet: &str, query: &str) -> egui::
     painter.galley(
         egui::pos2(left, rect.top() + 4.0),
         title_galley,
-        theme::TEXT_DIM,
+        theme::text_dim(),
     );
     painter.galley(
         egui::pos2(left, rect.top() + 18.0),
         snippet_galley,
-        theme::TEXT_FAINT,
+        theme::text_faint(),
     );
 
     response

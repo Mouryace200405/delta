@@ -162,7 +162,8 @@ pub struct ChatState {
 impl ChatState {
     pub fn new() -> Self {
         Self {
-            open: true,
+            // Closed until the user opens it from the top bar.
+            open: false,
             models: Vec::new(),
             model: String::new(),
             messages: Vec::new(),
@@ -228,7 +229,7 @@ impl ChatState {
                 let now = ui.input(|input| input.time);
                 let copied = copied_at.is_some_and(|at| now - at < 1.5);
                 let label = if copied { "copied" } else { "copy" };
-                let color = if copied { theme::OK } else { theme::TEXT_DIM };
+                let color = if copied { theme::ok() } else { theme::text_dim() };
                 if ui
                     .add_enabled(
                         copy_ready,
@@ -276,7 +277,7 @@ impl ChatState {
                     ui.label(
                         RichText::new("No models installed")
                             .size(10.5)
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::text_faint()),
                     );
                 }
                 for name in &self.models {
@@ -303,7 +304,7 @@ impl ChatState {
 
         if let Some(err) = &self.error {
             ui.add_space(2.0);
-            ui.add(egui::Label::new(RichText::new(err).size(10.0).color(theme::DANGER)).wrap());
+            ui.add(egui::Label::new(RichText::new(err).size(10.0).color(theme::danger())).wrap());
         }
         ui.add_space(2.0);
     }
@@ -390,7 +391,7 @@ impl ChatState {
 
         let mut chosen = self.model.clone();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("model").size(10.0).color(theme::TEXT_DIM));
+            ui.label(RichText::new("model").size(10.0).color(theme::text_dim()));
             egui::ComboBox::from_id_salt("ollama-settings-model")
                 .selected_text(if chosen.is_empty() {
                     "no model found".to_string()
@@ -403,7 +404,7 @@ impl ChatState {
                         ui.label(
                             RichText::new("No models installed")
                                 .size(10.5)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::text_faint()),
                         );
                     }
                     for name in &self.models {
@@ -420,7 +421,7 @@ impl ChatState {
 
         if let Some(err) = &self.error {
             ui.add_space(4.0);
-            ui.label(RichText::new(err).size(10.0).color(theme::DANGER));
+            ui.label(RichText::new(err).size(10.0).color(theme::danger()));
         }
 
         ui.add_space(8.0);
@@ -452,7 +453,7 @@ impl ChatState {
                             egui::Button::new(
                                 RichText::new("back to chat")
                                     .size(9.0)
-                                    .color(theme::TEXT_DIM),
+                                    .color(theme::text_dim()),
                             )
                             .frame(false),
                         )
@@ -462,7 +463,7 @@ impl ChatState {
                 }
                 if ui
                     .add(
-                        egui::Button::new(RichText::new("reset").size(9.0).color(theme::TEXT_DIM))
+                        egui::Button::new(RichText::new("reset").size(9.0).color(theme::text_dim()))
                             .frame(false),
                     )
                     .on_hover_text("restore the defaults for this model")
@@ -636,7 +637,7 @@ impl ChatState {
                                         RichText::new("use max")
                                             .size(9.0)
                                             .monospace()
-                                            .color(theme::TEXT_FAINT),
+                                            .color(theme::text_faint()),
                                     )
                                     .frame(false),
                                 )
@@ -656,10 +657,10 @@ impl ChatState {
         ui_kit::section(ui, "system prompt");
         ui.add_space(2.0);
         egui::Frame::none()
-            .fill(theme::BG_APP)
-            .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-            .rounding(Rounding::same(3.0))
-            .inner_margin(egui::Margin::symmetric(6.0, 4.0))
+            .fill(theme::bg_field())
+            .stroke(Stroke::NONE)
+            .rounding(theme::radius_control())
+            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
             .show(ui, |ui| {
                 ui.add(
                     egui::TextEdit::multiline(&mut settings.system)
@@ -699,11 +700,12 @@ impl ChatState {
             && !self.pending
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
 
+        // Composer: one quiet single surface, no border, no shadow.
         egui::Frame::none()
-            .fill(theme::BG_APP)
-            .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-            .rounding(Rounding::same(3.0))
-            .inner_margin(egui::Margin::symmetric(6.0, 4.0))
+            .fill(theme::bg_field())
+            .stroke(Stroke::NONE)
+            .rounding(theme::radius_surface())
+            .inner_margin(egui::Margin::symmetric(10.0, 8.0))
             .show(ui, |ui| {
                 ui.add(
                     egui::TextEdit::multiline(&mut self.input)
@@ -735,7 +737,7 @@ impl ChatState {
                         .add_enabled(
                             !self.stopping,
                             egui::Button::new(RichText::new(label).size(10.5))
-                                .rounding(Rounding::ZERO),
+                                .rounding(theme::radius_sm()),
                         )
                         .clicked()
                     {
@@ -745,7 +747,7 @@ impl ChatState {
                     .add_enabled(
                         can_send,
                         egui::Button::new(RichText::new("Send").size(10.5))
-                            .rounding(Rounding::ZERO),
+                            .rounding(theme::radius_sm()),
                     )
                     .clicked()
                 {
@@ -770,11 +772,11 @@ impl ChatState {
         let used = self.context_tokens();
         let ratio = (used as f32 / window as f32).clamp(0.0, 1.0);
         let color = if ratio >= 0.9 {
-            theme::DANGER
+            theme::danger()
         } else if ratio >= 0.7 {
-            theme::WARN
+            theme::warn()
         } else {
-            theme::ACCENT_SOFT
+            theme::accent_soft()
         };
         let left = window.saturating_sub(used);
 
@@ -784,9 +786,8 @@ impl ChatState {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new("context")
-                    .size(9.0)
-                    .family(theme::display_family())
-                    .color(theme::TEXT_FAINT),
+                    .size(9.5)
+                    .color(theme::text_faint()),
             );
             if !roomy {
                 return;
@@ -806,7 +807,7 @@ impl ChatState {
                     RichText::new(text)
                         .size(9.0)
                         .monospace()
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
             });
         });
@@ -814,13 +815,13 @@ impl ChatState {
         let width = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 3.0), Sense::hover());
         ui.painter()
-            .rect_filled(rect, Rounding::ZERO, theme::BG_ACTIVE);
+            .rect_filled(rect, theme::radius_pill(), theme::bg_control());
         if ratio > 0.0 {
             let filled = egui::Rect::from_min_size(
                 rect.min,
                 Vec2::new((rect.width() * ratio).max(2.0), rect.height()),
             );
-            ui.painter().rect_filled(filled, Rounding::ZERO, color);
+            ui.painter().rect_filled(filled, theme::radius_pill(), color);
         }
     }
 
@@ -1321,13 +1322,13 @@ fn short_model(model: &str) -> String {
 
 fn setting_label(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(10.0).color(theme::TEXT_DIM));
+        ui.label(RichText::new(label).size(10.0).color(theme::text_dim()));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(
                 RichText::new(value)
                     .size(9.5)
                     .monospace()
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::text_faint()),
             );
         });
     });
@@ -1385,19 +1386,19 @@ fn empty_state(ui: &mut egui::Ui) {
 
     let lines = |ui: &mut egui::Ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(26.0, 26.0), Sense::hover());
-        ui_kit::draw_icon(ui.painter(), rect, ui_kit::Icon::Chat, theme::TEXT_FAINT);
+        ui_kit::draw_icon(ui.painter(), rect, ui_kit::Icon::Chat, theme::text_faint());
         ui.add_space(6.0);
         ui.label(
             RichText::new("Chat with a local model")
                 .size(11.5)
-                .color(theme::TEXT_DIM),
+                .color(theme::text_dim()),
         );
         ui.add_space(3.0);
         ui.add(
             egui::Label::new(
                 RichText::new("Replies stream here as markdown. Nothing leaves this computer.")
                     .size(10.0)
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::text_faint()),
             )
             .wrap(),
         );
@@ -1406,7 +1407,7 @@ fn empty_state(ui: &mut egui::Ui) {
             egui::Label::new(
                 RichText::new("Sampling and the context window live in settings.")
                     .size(10.0)
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::text_faint()),
             )
             .wrap(),
         );
@@ -1429,26 +1430,26 @@ fn user_bubble(ui: &mut egui::Ui, text: &str) {
     let width = ui.available_width();
     let max_text = (width * 0.78).max(80.0);
     let font = FontId::proportional(11.5);
-    let galley = ui.fonts(|fonts| fonts.layout(text.to_string(), font, theme::TEXT, max_text));
+    let galley = ui.fonts(|fonts| fonts.layout(text.to_string(), font, theme::text(), max_text));
     let size = Vec2::new(galley.rect.width() + 18.0, galley.rect.height() + 12.0);
     let (row, _) = ui.allocate_exact_size(Vec2::new(width, size.y.max(24.0)), Sense::hover());
     let min = egui::pos2(row.right() - size.x, row.top());
     let rect = egui::Rect::from_min_size(min, size);
+    // User messages: soft neutral fill, no border; accent stays for actions.
     ui.painter()
-        .rect_filled(rect, Rounding::same(4.0), theme::BG_ACTIVE);
+        .rect_filled(rect, theme::radius_surface(), theme::bg_control());
     ui.painter()
-        .galley(min + Vec2::new(9.0, 6.0), galley, theme::TEXT);
+        .galley(min + Vec2::new(9.0, 6.0), galley, theme::text());
 }
 
 fn assistant_block(ui: &mut egui::Ui, index: usize, message: &Message, can_retry: bool) -> bool {
     let width = ui.available_width();
     let mut retry = false;
+    // Assistant prose sits directly on the canvas: no outer box, no tint.
     egui::Frame::none()
-        .fill(theme::BG_CARD)
-        .rounding(Rounding::same(4.0))
-        .inner_margin(egui::Margin::symmetric(9.0, 6.0))
+        .inner_margin(egui::Margin::symmetric(0.0, 4.0))
         .show(ui, |ui| {
-            ui.set_width((width - 18.0).max(80.0));
+            ui.set_width(width.max(80.0));
             ui.horizontal(|ui| {
                 let label = message
                     .meta
@@ -1459,7 +1460,7 @@ fn assistant_block(ui: &mut egui::Ui, index: usize, message: &Message, can_retry
                     RichText::new(label)
                         .size(9.5)
                         .monospace()
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if can_retry
@@ -1469,7 +1470,7 @@ fn assistant_block(ui: &mut egui::Ui, index: usize, message: &Message, can_retry
                                     RichText::new("retry")
                                         .size(9.0)
                                         .monospace()
-                                        .color(theme::TEXT_FAINT),
+                                        .color(theme::text_faint()),
                                 )
                                 .frame(false),
                             )
@@ -1505,11 +1506,12 @@ fn thinking_block(ui: &mut egui::Ui, index: usize, message: &Message, streaming:
     let tokens = estimated_tokens(&message.thinking);
 
     ui.add_space(3.0);
+    // Quiet summary frame: one flat soft fill, no border.
     egui::Frame::none()
-        .fill(theme::BG_APP)
-        .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-        .rounding(Rounding::same(3.0))
-        .inner_margin(egui::Margin::symmetric(7.0, 4.0))
+        .fill(theme::bg_card())
+        .stroke(Stroke::NONE)
+        .rounding(theme::radius_surface())
+        .inner_margin(egui::Margin::symmetric(8.0, 5.0))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
@@ -1518,19 +1520,18 @@ fn thinking_block(ui: &mut egui::Ui, index: usize, message: &Message, streaming:
                     } else {
                         "thinking"
                     })
-                    .size(9.0)
-                    .family(theme::display_family())
+                    .size(9.5)
                     .color(if still_thinking {
-                        theme::ACCENT_SOFT
+                        theme::accent_soft()
                     } else {
-                        theme::TEXT_FAINT
+                        theme::text_faint()
                     }),
                 );
                 ui.label(
                     RichText::new(format!("~{} tok", fmt_tokens(tokens)))
                         .size(9.0)
                         .monospace()
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui
@@ -1539,7 +1540,7 @@ fn thinking_block(ui: &mut egui::Ui, index: usize, message: &Message, streaming:
                                 RichText::new(if open { "hide" } else { "show" })
                                     .size(9.0)
                                     .monospace()
-                                    .color(theme::TEXT_FAINT),
+                                    .color(theme::text_faint()),
                             )
                             .frame(false),
                         )
@@ -1571,7 +1572,7 @@ fn thinking_block(ui: &mut egui::Ui, index: usize, message: &Message, streaming:
                             RichText::new(message.thinking.trim())
                                 .size(10.0)
                                 .italics()
-                                .color(theme::TEXT_DIM),
+                                .color(theme::text_dim()),
                         )
                         .wrap(),
                     );
@@ -1585,7 +1586,7 @@ fn copy_action(ui: &mut egui::Ui, id: egui::Id, text: &str) {
     let copied_at: Option<f64> = ui.data(|data| data.get_temp(id));
     let now = ui.input(|input| input.time);
     let copied = copied_at.is_some_and(|at| now - at < 1.5);
-    let color = if copied { theme::OK } else { theme::TEXT_FAINT };
+    let color = if copied { theme::ok() } else { theme::text_faint() };
     let label = if copied { "copied" } else { "copy" };
     if ui
         .add(
@@ -1625,6 +1626,11 @@ fn meta_line(meta: &ReplyMeta) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_assistant_stays_closed_until_it_is_asked_for() {
+        assert!(!ChatState::new().open, "the chat panel never opens by itself");
+    }
 
     #[test]
     fn token_estimates_scale_with_length() {

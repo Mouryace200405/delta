@@ -54,7 +54,9 @@ pub fn draw(painter: &egui::Painter, rect: Rect, ink: Color32, paper: Color32) {
 pub fn icon_data() -> egui::IconData {
     const SIZE: usize = 128;
     const SAMPLES: usize = 4;
-    const INK: Color32 = crate::theme::ACCENT;
+    // The icon mark uses the Flat accent ink; it is drawn before any theme
+    // choice is loaded.
+    const INK: Color32 = Color32::from_rgb(0x5E, 0x6A, 0xD2);
 
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::splat(SIZE as f32));
     let (outer, hole) = geometry(rect);

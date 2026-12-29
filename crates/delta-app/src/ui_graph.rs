@@ -229,7 +229,7 @@ impl GraphState {
                     ui.add_space(4.0);
                     ui_kit::meta(ui, "reading notes…");
                 } else if let Some(err) = &self.error {
-                    ui.label(RichText::new(err).size(10.5).color(theme::DANGER));
+                    ui.label(RichText::new(err).size(10.5).color(theme::danger()));
                 } else {
                     ui_kit::title(ui, "no links yet", 14.0);
                     ui.add_space(3.0);
@@ -253,7 +253,7 @@ impl GraphState {
     fn header(&mut self, ui: &mut egui::Ui) {
         let narrow = ui.available_width() < 560.0;
         ui.horizontal(|ui| {
-            ui_kit::icon(ui, ui_kit::Icon::Graph, theme::TEXT_FAINT);
+            ui_kit::icon(ui, ui_kit::Icon::Graph, theme::text_faint());
             ui_kit::section(ui, "graph");
             if !narrow {
                 if let Some(summary) = self.summary() {
@@ -360,7 +360,7 @@ impl GraphState {
         let size = Vec2::new(ui.available_width(), height);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         ui.painter()
-            .rect_filled(rect, Rounding::ZERO, theme::BG_APP);
+            .rect_filled(rect, Rounding::ZERO, theme::bg_app());
 
         if response.hovered() {
             let scroll = ui.input(|input| input.smooth_scroll_delta.y);
@@ -473,7 +473,7 @@ impl GraphState {
             if is_hot {
                 hot_links.push((points, edge.dir));
             } else {
-                let color = theme::LINE_SOFT;
+                let color = theme::line_soft();
                 arrow(&painter, &points, edge.dir, color);
                 painter.add(Shape::line(points, Stroke::new(1.0, color)));
             }
@@ -482,8 +482,8 @@ impl GraphState {
         // Hot links on top, in the accent colour, so a hovered note's
         // neighbourhood reads at a glance.
         for (points, dir) in hot_links {
-            arrow(&painter, &points, dir, theme::ACCENT);
-            painter.add(Shape::line(points, Stroke::new(1.5, theme::ACCENT)));
+            arrow(&painter, &points, dir, theme::accent());
+            painter.add(Shape::line(points, Stroke::new(1.5, theme::accent())));
         }
 
         for (index, node) in graph.nodes.iter().enumerate() {
@@ -501,9 +501,9 @@ impl GraphState {
                     center,
                     radius + 4.0,
                     Color32::from_rgba_unmultiplied(
-                        theme::ACCENT.r(),
-                        theme::ACCENT.g(),
-                        theme::ACCENT.b(),
+                        theme::accent().r(),
+                        theme::accent().g(),
+                        theme::accent().b(),
                         28,
                     ),
                 );
@@ -514,25 +514,25 @@ impl GraphState {
                 painter.circle_stroke(
                     center,
                     radius,
-                    Stroke::new(1.2, theme::TEXT_FAINT),
+                    Stroke::new(1.2, theme::text_faint()),
                 );
             } else {
                 let color = if selected {
-                    theme::ACCENT
+                    theme::accent()
                 } else if hovered {
-                    theme::TEXT
+                    theme::text()
                 } else if neighbor {
-                    theme::ACCENT_SOFT
+                    theme::accent_soft()
                 } else if !matches(index) {
-                    theme::TEXT_FAINT
+                    theme::text_faint()
                 } else {
-                    theme::ACCENT_SOFT
+                    theme::accent_soft()
                 };
                 painter.circle_filled(center, radius, color);
             }
 
             if selected {
-                painter.circle_stroke(center, radius + 3.5, Stroke::new(1.0, theme::ACCENT));
+                painter.circle_stroke(center, radius + 3.5, Stroke::new(1.0, theme::accent()));
             }
         }
 
@@ -560,11 +560,11 @@ impl GraphState {
                 }
                 let radius = radius_of(node.degree);
                 let (color, chip) = if focus {
-                    (theme::TEXT, true)
+                    (theme::text(), true)
                 } else if neighbor {
-                    (theme::TEXT_DIM, true)
+                    (theme::text_dim(), true)
                 } else {
-                    (theme::TEXT_DIM, false)
+                    (theme::text_dim(), false)
                 };
                 let origin = center + Vec2::new(radius + 5.0, 0.0);
                 if chip {
@@ -574,8 +574,8 @@ impl GraphState {
                             origin - Vec2::new(2.0, 6.5),
                             Vec2::new(width, 13.0),
                         ),
-                        Rounding::ZERO,
-                        theme::BG_APP,
+                        theme::radius_sm(),
+                        theme::bg_panel(),
                     );
                 }
                 painter.text(
@@ -614,7 +614,7 @@ impl GraphState {
         let index = selected.expect("checked above");
 
         ui.horizontal(|ui| {
-            ui.label(RichText::new(&node.title).size(11.5).color(theme::TEXT));
+            ui.label(RichText::new(&node.title).size(11.5).color(theme::text()));
             ui_kit::meta(
                 ui,
                 format!(
@@ -647,7 +647,7 @@ impl GraphState {
                     for other in linked {
                         let label = RichText::new(&graph.nodes[other].title)
                             .size(9.5)
-                            .color(theme::TEXT_DIM);
+                            .color(theme::text_dim());
                         if ui.add(egui::Button::new(label).frame(false)).clicked() {
                             self.selected = Some(other);
                         }

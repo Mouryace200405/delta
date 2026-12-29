@@ -1,10 +1,10 @@
-# Delta (alpha)
+# Delta (beta)
 
 Delta is a notes app for your own folder. You write Markdown notes and journal
 pages, and the app shows how they link to each other. It runs on Linux and on
 Android.
 
-**Status: alpha.** The app works, but it can change or break. Save your notes
+**Status: beta.** The app works well, but it can still change. Save your notes
 in a folder you can copy.
 
 ## What you can do
@@ -23,8 +23,8 @@ in a folder you can copy.
 Go to [Releases](https://github.com/Mouryace200405/delta/releases).
 
 - `delta.apk` — install it on an Android phone (arm64).
-- `Delta-0.1.0-x86_64.AppImage` — run it on a Linux desktop:
-  `chmod +x Delta-0.1.0-x86_64.AppImage && ./Delta-0.1.0-x86_64.AppImage`
+- `Delta-0.2.0-x86_64.AppImage` — run it on a Linux desktop:
+  `chmod +x Delta-0.2.0-x86_64.AppImage && ./Delta-0.2.0-x86_64.AppImage`
 
 ## Build from source
 
@@ -39,6 +39,9 @@ cargo test -p delta-app -p delta-core
 
 # AppImage
 packaging/appimage.sh
+
+# App icons for desktop and Android (from assets/logo.svg)
+packaging/icons.sh
 ```
 
 To build the APK, see [crates/delta-android/README.md](crates/delta-android/README.md).

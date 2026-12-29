@@ -1,8 +1,8 @@
 use crate::ui_docs::{DocRef, DocsState};
 use crate::ui_explorer::{ExplorerOutcome, ExplorerState, NoteMutation};
 use crate::{
-    logo, theme, ui_calendar, ui_chat, ui_graph, ui_kanban, ui_kit, ui_mobile, ui_settings,
-    ui_sync,
+    theme, ui_calendar, ui_chat, ui_graph, ui_kanban, ui_kit, ui_mobile, ui_settings, ui_sync,
+    ui_vaults,
 };
 use egui::{Align, Layout, RichText, Rounding, Stroke};
 use serde::{Deserialize, Serialize};
@@ -42,9 +42,9 @@ pub enum Tone {
 impl Tone {
     pub(crate) fn color(self) -> egui::Color32 {
         match self {
-            Tone::Ok => theme::OK,
-            Tone::Warn => theme::WARN,
-            Tone::Err => theme::DANGER,
+            Tone::Ok => theme::ok(),
+            Tone::Warn => theme::warn(),
+            Tone::Err => theme::danger(),
         }
     }
 }
@@ -97,6 +97,8 @@ pub struct VaultApp {
     pub status: Status,
     /// The phone shell's own state; unused on the desktop.
     pub mobile: ui_mobile::MobileState,
+    /// The vault picker: folder browser, new-vault name and its error line.
+    pub vaults: ui_vaults::VaultPicker,
     /// True when this build draws the phone shell, so pages that have a phone
     /// form (settings) know which one to use.
     pub mobile_layout: bool,
@@ -122,16 +124,41 @@ impl VaultApp {
     /// The app without eframe's creation context. It carries nothing the app
     /// uses, so tests can build the whole window and draw it headlessly.
     pub(crate) fn new_bare(vault: Option<PathBuf>) -> Self {
-        let recents = load_recents();
-        let target = vault
-            .or_else(|| recents.first().cloned())
-            .unwrap_or_else(default_vault_path);
+        let (recents, last_vault) = load_state();
+        // Start where the user left off: reopen the last vault, or the first
+        // recent vault that still exists. A vault from an older build (the
+        // app's own `vault` folder) opens too, so nobody has to pick a vault
+        // again after an update. Only with no vault at all does the welcome
+        // page show.
+        let (target, auto_open) = match vault {
+            Some(path) => (path, true),
+            None => {
+                let mut candidates: Vec<PathBuf> = Vec::new();
+                if let Some(path) = last_vault {
+                    candidates.push(path);
+                }
+                for path in &recents {
+                    if !candidates.contains(path) {
+                        candidates.push(path.clone());
+                    }
+                }
+                match candidates.into_iter().find(|path| path.is_dir()) {
+                    Some(path) => (path, true),
+                    None => {
+                        let fallback = default_vault_path();
+                        let legacy = fallback.join(CONFIG_FILE).exists();
+                        (fallback, legacy)
+                    }
+                }
+            }
+        };
         let settings = ui_settings::SettingsState::new();
 
         let mut docs = DocsState::new();
         docs.autosave_ms = settings.prefs.autosave_ms;
-        let mut chat = ui_chat::ChatState::new();
-        chat.open = settings.prefs.assistant_open;
+        // The assistant never opens on its own: only the top-bar chat button
+        // (or the phone's own rule of never showing it) decides when it runs.
+        let chat = ui_chat::ChatState::new();
 
         let mut app = Self {
             vault: None,
@@ -146,6 +173,7 @@ impl VaultApp {
             settings,
             status: Status::new(),
             mobile: ui_mobile::MobileState::default(),
+            vaults: ui_vaults::VaultPicker::default(),
             mobile_layout: ui_mobile::active(),
             vault_input: target.display().to_string(),
             recents,
@@ -156,7 +184,9 @@ impl VaultApp {
             memory_at: None,
             insets_at: 0.0,
         };
-        app.open_vault(target);
+        if auto_open {
+            app.open_vault(target);
+        }
         app
     }
 
@@ -196,8 +226,9 @@ impl VaultApp {
                 self.recents.retain(|known| known != &path);
                 self.recents.insert(0, path.clone());
                 self.recents.truncate(6);
-                save_recents(&self.recents);
+                save_state(&self.recents, Some(&path));
                 self.show_vault_panel = false;
+                self.vaults.reset();
                 self.startup_error = None;
                 self.mode = Mode::Vault;
 
@@ -348,6 +379,21 @@ impl VaultApp {
         }
     }
 
+    /// Apply app-wide preferences to the live theme.
+    fn apply_prefs(&mut self, ctx: &egui::Context) {
+        let prefs = &self.settings.prefs;
+        theme::set_mono_size(prefs.editor_font_size);
+        theme::set_line_numbers(prefs.line_numbers);
+        if theme::current() != prefs.theme {
+            theme::set_theme(prefs.theme);
+            theme::refresh_style(ctx);
+        }
+        let scale = prefs.ui_scale.clamp(0.8, 1.5);
+        if !crate::ui_mobile::active() && (ctx.zoom_factor() - scale).abs() > 0.001 {
+            ctx.set_zoom_factor(scale);
+        }
+    }
+
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         let (
             save,
@@ -358,6 +404,9 @@ impl VaultApp {
             today,
             settings_mode,
             toggle_sidebar,
+            text_larger,
+            text_smaller,
+            text_reset,
         ) = ctx.input_mut(|i| {
             (
                 i.consume_key(egui::Modifiers::COMMAND, egui::Key::S),
@@ -368,8 +417,25 @@ impl VaultApp {
                 i.consume_key(egui::Modifiers::COMMAND, egui::Key::J),
                 i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma),
                 i.consume_key(egui::Modifiers::COMMAND, egui::Key::B),
+                i.consume_key(egui::Modifiers::COMMAND, egui::Key::Equals),
+                i.consume_key(egui::Modifiers::COMMAND, egui::Key::Minus),
+                i.consume_key(egui::Modifiers::COMMAND, egui::Key::Num0),
             )
         });
+
+        if text_larger || text_smaller || text_reset {
+            let size = if text_reset {
+                13.0
+            } else if text_larger {
+                (self.settings.prefs.editor_font_size + 1.0).min(24.0)
+            } else {
+                (self.settings.prefs.editor_font_size - 1.0).max(10.0)
+            };
+            self.settings.prefs.editor_font_size = size;
+            theme::set_mono_size(size);
+            self.settings.save();
+            self.status.ok(format!("Editor font {size:.0} pt"));
+        }
 
         if toggle_sidebar {
             self.show_sidebar = !self.show_sidebar;
@@ -434,22 +500,22 @@ impl VaultApp {
             .exact_height(36.0)
             .frame(
                 egui::Frame::none()
-                    .fill(theme::BG_PANEL)
+                    .fill(theme::bg_panel())
                     .inner_margin(egui::Margin::symmetric(12.0, 6.0)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let sidebar_tint = if self.show_sidebar {
-                        theme::TEXT_DIM
+                        theme::text_dim()
                     } else {
-                        theme::ACCENT
+                        theme::accent_text()
                     };
                     if ui_kit::icon_button_tinted(
                         ui,
                         ui_kit::Icon::Panel,
                         "show/hide the file tree (Ctrl B)",
                         sidebar_tint,
-                        theme::TEXT,
+                        theme::text(),
                     )
                     .clicked()
                     {
@@ -473,32 +539,32 @@ impl VaultApp {
                         }
                         self.sync.top_bar_button(ui);
                         let tint = if self.chat.open {
-                            theme::ACCENT
+                            theme::accent_text()
                         } else {
-                            theme::TEXT_FAINT
+                            theme::text_faint()
                         };
                         if ui_kit::icon_button_tinted(
                             ui,
                             ui_kit::Icon::Chat,
                             "assistant chat (Ollama)",
                             tint,
-                            theme::TEXT,
+                            theme::text(),
                         )
                         .clicked()
                         {
                             self.chat.open = !self.chat.open;
                         }
                         let settings_tint = if self.mode == Mode::Settings {
-                            theme::ACCENT
+                            theme::accent_text()
                         } else {
-                            theme::TEXT_FAINT
+                            theme::text_faint()
                         };
                         if ui_kit::icon_button_tinted(
                             ui,
                             ui_kit::Icon::Settings,
                             "settings — vault, editor, assistant, sync and graph",
                             settings_tint,
-                            theme::TEXT,
+                            theme::text(),
                         )
                         .clicked()
                         {
@@ -531,7 +597,7 @@ impl VaultApp {
                     egui::pos2(rect.right(), rect.bottom() + 2.0),
                 ),
                 Rounding::ZERO,
-                theme::ACCENT,
+                theme::accent(),
             );
         }
     }
@@ -546,22 +612,39 @@ impl VaultApp {
             .width_range(200.0..=400.0)
             .frame(
                 egui::Frame::none()
-                    .fill(theme::BG_PANEL)
-                    .stroke(Stroke::new(1.0, theme::LINE_SOFT))
+                    .fill(theme::bg_panel())
                     .inner_margin(egui::Margin::symmetric(9.0, 9.0)),
             )
-            .show(ctx, |ui| match self.mode {
+            .show(ctx, |ui| {
+                // The vault switcher sits at the foot of the sidebar, the way
+                // Obsidian puts it.
+                egui::TopBottomPanel::bottom("sidebar_vault_switch")
+                    .frame(
+                        egui::Frame::none()
+                            .fill(theme::bg_panel())
+                            .inner_margin(egui::Margin {
+                                left: 0.0,
+                                right: 0.0,
+                                top: 6.0,
+                                bottom: 0.0,
+                            }),
+                    )
+                    .show_inside(ui, |ui| {
+                        crate::ui_vaults::switcher(self, ui, vault, false);
+                    });
+                match self.mode {
                 Mode::Vault | Mode::Graph | Mode::Kanban => {
                     self.explorer.ensure(vault);
                     let outcome = self.explorer.show(ui, vault, &self.docs, &mut self.status);
                     self.apply_explorer(outcome, vault);
                     if let Some(err) = self.explorer.error.clone() {
                         ui.add_space(4.0);
-                        ui.label(RichText::new(err).size(9.5).color(theme::DANGER));
+                        ui.label(RichText::new(err).size(9.5).color(theme::danger()));
                     }
                 }
                 Mode::Calendar => ui_calendar::sidebar(ui, &mut self.calendar),
                 Mode::Settings => {}
+                }
             });
     }
 
@@ -582,7 +665,7 @@ impl VaultApp {
             .exact_height(22.0)
             .frame(
                 egui::Frame::none()
-                    .fill(theme::BG_PANEL)
+                    .fill(theme::bg_panel())
                     .inner_margin(egui::Margin::symmetric(12.0, 3.0)),
             )
             .show(ctx, |ui| {
@@ -614,8 +697,7 @@ impl VaultApp {
             .width_range(280.0..=560.0)
             .frame(
                 egui::Frame::none()
-                    .fill(theme::BG_PANEL)
-                    .stroke(Stroke::new(1.0, theme::LINE_SOFT))
+                    .fill(theme::bg_panel())
                     .inner_margin(egui::Margin::symmetric(10.0, 9.0)),
             )
             .show(ctx, |ui| self.chat.panel(ui));
@@ -625,7 +707,7 @@ impl VaultApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
-                    .fill(theme::BG_APP)
+                    .fill(theme::bg_app())
                     .inner_margin(egui::Margin::symmetric(14.0, 12.0)),
             )
             .show(ctx, |ui| match self.mode {
@@ -662,101 +744,17 @@ impl VaultApp {
             });
     }
 
-    fn vault_window(&mut self, ctx: &egui::Context) {
-        if !self.show_vault_panel {
-            return;
-        }
-
-        let mut open = self.show_vault_panel;
-        egui::Window::new("Vault")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(430.0)
-            .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(
-                        "A vault is a folder: notes/ holds markdown, journal/ holds one file per day you wrote.",
-                    )
-                    .size(10.5)
-                    .color(theme::TEXT_DIM),
-                );
-                ui.add_space(8.0);
-                ui.label(RichText::new("folder path").size(9.5).color(theme::TEXT_FAINT));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.vault_input)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("/home/you/Vault"),
-                );
-                ui.horizontal(|ui| {
-                    if ui.button("Open vault").clicked() {
-                        let path = PathBuf::from(self.vault_input.trim());
-                        if path.as_os_str().is_empty() {
-                            self.status.err("Enter a folder path first.");
-                        } else {
-                            self.open_vault(path);
-                        }
-                    }
-                    if ui.button("Use ./vault").clicked() {
-                        self.open_vault(default_vault_path());
-                    }
-                });
-
-                ui.add_space(10.0);
-                ui.separator();
-                ui.add_space(4.0);
-                ui.label(RichText::new("recent").size(9.5).color(theme::TEXT_FAINT));
-
-                let recents = self.recents.clone();
-                for path in recents {
-                    if ui
-                        .selectable_label(false, RichText::new(path.display().to_string()).size(11.0))
-                        .clicked()
-                    {
-                        self.open_vault(path);
-                    }
-                }
-
-                if let Some(err) = &self.startup_error {
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(err).size(10.5).color(theme::DANGER));
-                }
-            });
-        self.show_vault_panel = open;
-    }
-
+    /// No vault yet: the first-start page picks or creates one. `ui_vaults`
+    /// draws it in the phone form when the phone shell is on.
     pub(crate) fn no_vault_ui(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(theme::BG_APP))
-            .show(ctx, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(120.0);
-                    let (mark, _) =
-                        ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
-                    logo::draw(ui.painter(), mark, theme::ACCENT, theme::BG_APP);
-                    ui.add_space(8.0);
-                    ui.label(RichText::new("Delta").size(22.0).color(theme::TEXT));
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new("No vault is open.")
-                            .size(11.0)
-                            .color(theme::TEXT_DIM),
-                    );
-                    if let Some(err) = &self.startup_error {
-                        ui.add_space(6.0);
-                        ui.label(RichText::new(err).size(10.5).color(theme::DANGER));
-                    }
-                    ui.add_space(12.0);
-                    if ui.button("Open a vault…").clicked() {
-                        self.show_vault_panel = true;
-                    }
-                });
-            });
+        let phone = self.mobile_layout || ui_mobile::active();
+        ui_vaults::welcome(self, ctx, phone);
     }
 }
 
 impl eframe::App for VaultApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.apply_prefs(ctx);
         self.handle_shortcuts(ctx);
         self.refresh_memory();
 
@@ -798,6 +796,9 @@ impl eframe::App for VaultApp {
         if ctx.input(|i| i.viewport().close_requested()) {
             if let Some(vault) = self.vault.clone() {
                 let _ = self.docs.save_all(&vault);
+                // Keep the vault that was open for the next start.
+                let root = vault.root().to_path_buf();
+                save_state(&self.recents, Some(&root));
             }
         }
 
@@ -816,12 +817,12 @@ impl eframe::App for VaultApp {
                     self.chat_panel(ctx);
                     self.central(ctx, &vault);
                 }
-                self.vault_window(ctx);
+                ui_vaults::overlay(self, ctx);
                 self.sync.window(ctx, vault.root());
             }
             None => {
                 self.no_vault_ui(ctx);
-                self.vault_window(ctx);
+                ui_vaults::overlay(self, ctx);
             }
         }
     }
@@ -840,6 +841,9 @@ fn rss_mb() -> Option<u64> {
 }
 
 pub(crate) fn default_vault_path() -> PathBuf {
+    if cfg!(target_os = "android") {
+        return ui_vaults::home_dir().join("vault");
+    }
     std::env::current_dir()
         .unwrap_or_else(|_| PathBuf::from("."))
         .join("vault")
@@ -847,7 +851,11 @@ pub(crate) fn default_vault_path() -> PathBuf {
 
 #[derive(Serialize, Deserialize, Default)]
 struct PersistedState {
+    #[serde(default)]
     recents: Vec<String>,
+    /// The vault that was open last, so the next start opens it again.
+    #[serde(default)]
+    last_vault: Option<String>,
 }
 
 /// `~/.config/delta`: app state and preferences, shared by every vault.
@@ -863,18 +871,21 @@ fn state_path() -> PathBuf {
     config_dir().join("state.json")
 }
 
-fn load_recents() -> Vec<PathBuf> {
+fn load_state() -> (Vec<PathBuf>, Option<PathBuf>) {
     let path = state_path();
     let Ok(text) = std::fs::read_to_string(&path) else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
     let Ok(state) = serde_json::from_str::<PersistedState>(&text) else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
-    state.recents.into_iter().map(PathBuf::from).collect()
+    (
+        state.recents.into_iter().map(PathBuf::from).collect(),
+        state.last_vault.map(PathBuf::from),
+    )
 }
 
-fn save_recents(recents: &[PathBuf]) {
+fn save_state(recents: &[PathBuf], last_vault: Option<&PathBuf>) {
     let path = state_path();
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -884,6 +895,7 @@ fn save_recents(recents: &[PathBuf]) {
             .iter()
             .map(|path| path.display().to_string())
             .collect(),
+        last_vault: last_vault.map(|path| path.display().to_string()),
     };
     if let Ok(text) = serde_json::to_string_pretty(&state) {
         let _ = std::fs::write(path, text);

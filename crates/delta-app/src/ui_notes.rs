@@ -192,9 +192,9 @@ fn tool_row(ui: &mut egui::Ui, doc: &mut NoteDoc, compact: bool) -> Option<Tool>
 fn speak_button(ui: &mut egui::Ui) -> egui::Response {
     let reading = crate::tts::speaking();
     let tint = if reading {
-        theme::ACCENT
+        theme::accent()
     } else {
-        theme::TEXT_FAINT
+        theme::text_faint()
     };
     let status = crate::tts::status();
     let hint = if reading && !status.is_empty() {
@@ -204,15 +204,15 @@ fn speak_button(ui: &mut egui::Ui) -> egui::Response {
     } else {
         "read this note aloud (Eleanor)".to_string()
     };
-    ui_kit::icon_button_tinted(ui, ui_kit::Icon::Speaker, &hint, tint, theme::TEXT)
+    ui_kit::icon_button_tinted(ui, ui_kit::Icon::Speaker, &hint, tint, theme::text())
 }
 
 /// The find-in-note toggle, drawn at touch size on a phone.
 fn find_button(ui: &mut egui::Ui, doc: &NoteDoc, compact: bool) -> egui::Response {
     let tint = if doc.find.is_some() {
-        theme::ACCENT
+        theme::accent()
     } else {
-        theme::TEXT_FAINT
+        theme::text_faint()
     };
     if !compact {
         return ui_kit::icon_button_tinted(
@@ -220,14 +220,17 @@ fn find_button(ui: &mut egui::Ui, doc: &NoteDoc, compact: bool) -> egui::Respons
             ui_kit::Icon::Search,
             "find in this note",
             tint,
-            theme::TEXT,
+            theme::text(),
         );
     }
 
     let (rect, response) = ui.allocate_exact_size(egui::vec2(40.0, 38.0), egui::Sense::click());
     if response.is_pointer_button_down_on() {
         ui.painter()
-            .rect_filled(rect, egui::Rounding::ZERO, theme::BG_ACTIVE);
+            .rect_filled(rect, theme::radius_sm(), theme::bg_active());
+    } else if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, theme::radius_sm(), theme::bg_hover());
     }
     let glyph = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
     ui_kit::draw_icon(ui.painter(), glyph, ui_kit::Icon::Search, tint);
@@ -340,7 +343,7 @@ pub fn body(ui: &mut egui::Ui, vault: &Vault, doc: &mut NoteDoc, side: usize, co
                 egui::RichText::new(doc.title())
                     .size(14.0)
                     .family(theme::display_family())
-                    .color(theme::TEXT),
+                    .color(theme::text()),
             )
             .truncate(),
         );
@@ -431,7 +434,7 @@ pub fn body(ui: &mut egui::Ui, vault: &Vault, doc: &mut NoteDoc, side: usize, co
         // One readable line, the full details on hover.
         let first = err.lines().next().unwrap_or(err).to_string();
         ui.add(
-            egui::Label::new(egui::RichText::new(first).size(10.0).color(theme::DANGER))
+            egui::Label::new(egui::RichText::new(first).size(10.0).color(theme::danger()))
                 .sense(egui::Sense::hover()),
         )
         .on_hover_text(err.clone());
@@ -622,15 +625,10 @@ fn selection_menu(ctx: &egui::Context, vault: &Vault, id: egui::Id, doc: &mut No
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
             egui::Frame::none()
-                .fill(theme::BG_CARD)
-                .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-                .rounding(egui::Rounding::same(9.0))
-                .shadow(egui::epaint::Shadow {
-                    offset: egui::vec2(0.0, 2.0),
-                    blur: 10.0,
-                    spread: 0.0,
-                    color: egui::Color32::from_black_alpha(96),
-                })
+                .fill(theme::bg_elevated())
+                .stroke(Stroke::new(1.0, theme::line_soft()))
+                .rounding(theme::radius_floating())
+                .shadow(theme::floating_shadow())
                 .inner_margin(egui::Margin::symmetric(4.0, 3.0))
                 .show(ui, |ui| {
                     ui.set_width(width);
@@ -702,17 +700,17 @@ fn menu_cell(ui: &mut egui::Ui, width: f32, label: &str, on: bool) -> egui::Resp
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 32.0), sense);
     if response.is_pointer_button_down_on() {
         ui.painter()
-            .rect_filled(rect, egui::Rounding::same(6.0), theme::BG_ACTIVE);
+            .rect_filled(rect, egui::Rounding::same(6.0), theme::bg_active());
     } else if response.hovered() {
         ui.painter()
-            .rect_filled(rect, egui::Rounding::same(6.0), theme::BG_PANEL);
+            .rect_filled(rect, egui::Rounding::same(6.0), theme::bg_panel());
     }
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,
         label,
         FontId::proportional(12.0),
-        if on { theme::TEXT } else { theme::TEXT_FAINT },
+        if on { theme::text() } else { theme::text_faint() },
     );
     response
 }
@@ -816,8 +814,8 @@ fn tool_cell(ui: &mut egui::Ui, label: &str, compact: bool) -> egui::Response {
     if response.hovered() || down {
         ui.painter().rect_filled(
             rect,
-            egui::Rounding::ZERO,
-            if down { theme::BG_ACTIVE } else { theme::BG_CARD },
+            theme::radius_sm(),
+            if down { theme::bg_active() } else { theme::bg_hover() },
         );
     }
     ui.painter().text(
@@ -826,9 +824,9 @@ fn tool_cell(ui: &mut egui::Ui, label: &str, compact: bool) -> egui::Response {
         label,
         egui::FontId::monospace(if compact { 12.0 } else { 10.0 }),
         if response.hovered() || down {
-            theme::TEXT
+            theme::text()
         } else {
-            theme::TEXT_DIM
+            theme::text_dim()
         },
     );
     response
@@ -1144,6 +1142,37 @@ fn paste_text_into(
 /// A picture on the clipboard, pasted while the editor has focus, becomes an
 /// `assets/` file embedded at the caret. Text is left to the editor.
 ///
+/// What one frame of input asks the editor to paste: the text of egui's paste
+/// event and whether Ctrl+V (or Cmd+V) was pressed.
+///
+/// egui-winit handles Ctrl+V itself: when the clipboard holds text it turns the
+/// key press into `Event::Paste` and swallows the key; when the clipboard holds
+/// only a picture it produces no paste event at all. The key release still
+/// reaches the app, so a released Ctrl+V is the trigger for image-only
+/// clipboards.
+fn paste_trigger(events: &[egui::Event]) -> (Option<String>, bool) {
+    let mut text = None;
+    let mut ctrl_v = false;
+    for event in events {
+        match event {
+            egui::Event::Paste(found) => text = Some(found.clone()),
+            egui::Event::Key {
+                key: egui::Key::V,
+                pressed,
+                modifiers,
+                ..
+            } if modifiers.command && !modifiers.alt => {
+                // Press is swallowed by egui-winit for an image-only clipboard;
+                // release still arrives. Either one means Ctrl+V was pressed.
+                let _ = pressed;
+                ctrl_v = true;
+            }
+            _ => {}
+        }
+    }
+    (text, ctrl_v)
+}
+
 /// Two triggers: a bitmap or a copied file path can arrive as a text paste (a
 /// file manager copies the path), and a bitmap-only clipboard produces no paste
 /// event at all, only the Ctrl+V key.
@@ -1156,13 +1185,7 @@ pub fn paste_at(
     column: &mut usize,
     error: &mut Option<String>,
 ) -> bool {
-    let paste_text = ctx.input(|input| {
-        input.events.iter().find_map(|event| match event {
-            egui::Event::Paste(text) => Some(text.clone()),
-            _ => None,
-        })
-    });
-    let ctrl_v = ctx.input(|input| input.key_pressed(egui::Key::V) && input.modifiers.command);
+    let (paste_text, ctrl_v) = ctx.input(|input| paste_trigger(&input.events));
     if paste_text.is_none() && !ctrl_v {
         return false;
     }
@@ -1171,31 +1194,101 @@ pub fn paste_at(
     }
 
     // A copied file arrives as text (its path or a `file://` URI list); the
-    // editor must not also paste that text once the picture is embedded.
+    // editor must not also paste that text once the picture is embedded. A
+    // copied picture with text beside it (a browser image URL or a phone
+    // content URI) still wins: the pixels are what the user copied.
+    let now = ctx.input(|input| input.time);
+    let marker = editor.with("image-paste-from-text");
     if let Some(text) = paste_text {
-        if !paste_text_into(root, buf, line, column, error, &text) {
-            return false;
-        }
-        ctx.input_mut(|input| {
-            input
-                .events
-                .retain(|event| !matches!(event, egui::Event::Paste(_)));
+        // This Ctrl+V gesture already produced a paste event. Mark it before
+        // anything else, so the key release that follows never runs the
+        // image path (or reports "no image") after an ordinary text paste.
+        ctx.data_mut(|data| {
+            data.insert_temp(marker, now);
         });
+        if paste_text_into(root, buf, line, column, error, &text) {
+            ctx.input_mut(|input| {
+                input
+                    .events
+                    .retain(|event| !matches!(event, egui::Event::Paste(_)));
+            });
+            return true;
+        }
+        if let Some(picture) = ui_image::clipboard_picture()
+            .or_else(|| ui_image::picture_from_text(&text))
+        {
+            match ui_image::save_pasted(root, &picture) {
+                Ok(relative) => {
+                    ctx.input_mut(|input| {
+                        input
+                            .events
+                            .retain(|event| !matches!(event, egui::Event::Paste(_)));
+                    });
+                    return insert_images(buf, line, column, vec![relative]);
+                }
+                Err(err) => {
+                    *error = Some(err);
+                    return false;
+                }
+            }
+        }
+        // A phone copies a picture as a `content://` URI. Never paste that as
+        // plain text when the picture could not be read; say what happened.
+        if text.trim().starts_with("content://") {
+            ctx.input_mut(|input| {
+                input
+                    .events
+                    .retain(|event| !matches!(event, egui::Event::Paste(_)));
+            });
+            *error = Some("Could not read the image on the clipboard".to_string());
+        }
+        return false;
+    }
+
+    // The release of a Ctrl+V whose press already produced a paste event: the
+    // gesture is done. Skip it, or every text paste would look for an image.
+    if ctx
+        .data(|data| data.get_temp::<f64>(marker))
+        .is_some_and(|at| now - at < 0.35)
+    {
+        return false;
+    }
+
+    // Copied image files from a file manager: the paste event may never arrive
+    // because the clipboard holds only `text/uri-list`.
+    let mut file_lines = String::new();
+    for path in crate::clipboard::get_files() {
+        if ui_image::embeddable(&path) {
+            file_lines.push_str(&path.display().to_string());
+            file_lines.push('\n');
+        }
+    }
+    if !file_lines.is_empty()
+        && paste_text_into(root, buf, line, column, error, &file_lines)
+    {
         return true;
     }
 
-    // No text at all means pixels on the clipboard: a screenshot or a copied
-    // picture with no file behind it.
-    let Some(picture) = ui_image::clipboard_picture() else {
-        return false;
-    };
-    match ui_image::save_pasted(root, &picture) {
-        Ok(relative) => insert_images(buf, line, column, vec![relative]),
-        Err(err) => {
-            *error = Some(err);
-            false
-        }
+    // A picture may be pixels, a file list, HTML with a `data:image` URI or a
+    // local `<img src>`, or any image MIME type the desktop offered.
+    let html = crate::clipboard::get_html().unwrap_or_default();
+    let plain = crate::clipboard::get_text().unwrap_or_default();
+    if let Some(picture) = ui_image::clipboard_picture()
+        .or_else(|| ui_image::picture_from_text(&html))
+        .or_else(|| ui_image::picture_from_text(&plain))
+    {
+        return match ui_image::save_pasted(root, &picture) {
+            Ok(relative) => insert_images(buf, line, column, vec![relative]),
+            Err(err) => {
+                *error = Some(err);
+                false
+            }
+        };
     }
+    if plain.trim().starts_with("content://") {
+        *error = Some("Could not read the image on the clipboard".to_string());
+    }
+    false
 }
 
 /// Paste the system clipboard at the caret, replacing a selection. Text that
@@ -1208,17 +1301,63 @@ fn paste_clipboard(
     line: &mut usize,
     column: &mut usize,
 ) {
-    let Some(text) = crate::clipboard::get_text() else {
+    let text = crate::clipboard::get_text();
+    if let Some(text) = text.as_deref() {
+        if !text.is_empty()
+            && paste_text_into(vault.root(), &mut doc.buf, line, column, &mut doc.error, text)
+        {
+            doc.mark_dirty();
+            place_caret(ctx, editor, &doc.buf, *line, *column);
+            ctx.request_repaint();
+            return;
+        }
+    }
+    // Copied image files, then any picture on the clipboard (pixels, any image
+    // MIME type, a phone content URI, or a `data:image` URI in HTML or text).
+    let mut file_lines = String::new();
+    for path in crate::clipboard::get_files() {
+        if ui_image::embeddable(&path) {
+            file_lines.push_str(&path.display().to_string());
+            file_lines.push('\n');
+        }
+    }
+    if !file_lines.is_empty()
+        && paste_text_into(vault.root(), &mut doc.buf, line, column, &mut doc.error, &file_lines)
+    {
+        doc.mark_dirty();
+        place_caret(ctx, editor, &doc.buf, *line, *column);
+        ctx.request_repaint();
+        return;
+    }
+    let html = crate::clipboard::get_html().unwrap_or_default();
+    if let Some(picture) = ui_image::clipboard_picture()
+        .or_else(|| ui_image::picture_from_text(&html))
+        .or_else(|| text.as_deref().and_then(ui_image::picture_from_text))
+    {
+        match ui_image::save_pasted(vault.root(), &picture) {
+            Ok(relative) => {
+                if insert_images(&mut doc.buf, line, column, vec![relative]) {
+                    doc.mark_dirty();
+                    place_caret(ctx, editor, &doc.buf, *line, *column);
+                    ctx.request_repaint();
+                    return;
+                }
+            }
+            Err(err) => {
+                doc.error = Some(err);
+                return;
+            }
+        }
+    }
+    let Some(text) = text else {
         doc.error = Some("the clipboard is empty".to_string());
         return;
     };
     if text.is_empty() {
         return;
     }
-    if paste_text_into(vault.root(), &mut doc.buf, line, column, &mut doc.error, &text) {
-        doc.mark_dirty();
-        place_caret(ctx, editor, &doc.buf, *line, *column);
-        ctx.request_repaint();
+    if text.trim().starts_with("content://") {
+        doc.error = Some("Could not read the image on the clipboard".to_string());
         return;
     }
 
@@ -2545,6 +2684,32 @@ mod tests {
         assert!(focused, "the note keeps the caret after a toolbar press");
 
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// egui-winit swallows the Ctrl+V press when the clipboard holds only a
+    /// picture; its release must still be seen as a paste request.
+    #[test]
+    fn ctrl_v_release_triggers_image_paste() {
+        let command = egui::Modifiers {
+            command: true,
+            ..Default::default()
+        };
+        let key = |pressed: bool, modifiers: egui::Modifiers| egui::Event::Key {
+            key: egui::Key::V,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        let (text, ctrl_v) = paste_trigger(&[key(false, command)]);
+        assert!(text.is_none() && ctrl_v, "a Ctrl+V release asks for a paste");
+        let (_, plain) = paste_trigger(&[key(false, egui::Modifiers::NONE)]);
+        assert!(!plain, "typing a plain v is not a paste");
+        let (text, ctrl_v) = paste_trigger(&[egui::Event::Paste("/tmp/a.png".to_string())]);
+        assert_eq!(text.as_deref(), Some("/tmp/a.png"));
+        assert!(!ctrl_v);
+        let (_, pressed) = paste_trigger(&[key(true, command)]);
+        assert!(pressed, "a press that reaches the app still counts");
     }
 
     #[test]

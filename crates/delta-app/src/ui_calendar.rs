@@ -309,12 +309,7 @@ impl CalendarState {
                 ui.add_space(10.0);
             }
             if ui
-                .add(
-                    egui::Button::new(RichText::new("Today").size(10.5))
-                        .fill(theme::BG_CARD)
-                        .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-                        .rounding(Rounding::ZERO),
-                )
+                .add(egui::Button::new(RichText::new("Today").size(10.5)))
                 .clicked()
             {
                 self.go_today();
@@ -327,15 +322,7 @@ impl CalendarState {
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("+ Event").size(10.5))
-                            .fill(theme::BG_CARD)
-                            .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-                            .rounding(Rounding::ZERO),
-                    )
-                    .clicked()
-                {
+                if ui_kit::primary_button(ui, "+ Event").clicked() {
                     add = true;
                 }
                 ui.add_space(8.0);
@@ -350,7 +337,7 @@ impl CalendarState {
                                 egui::pos2(rect.right(), rect.bottom() + 2.0),
                             ),
                             Rounding::ZERO,
-                            theme::ACCENT,
+                            theme::accent(),
                         );
                     }
                     if response.clicked() {
@@ -382,9 +369,9 @@ impl CalendarState {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui_kit::meta(ui, "todo from the journal");
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(8.0, 8.0), Sense::hover());
-                ui.painter().rect_filled(rect, Rounding::ZERO, theme::BG_INPUT);
+                ui.painter().rect_filled(rect, theme::radius_round(), theme::bg_control());
                 if let Some(err) = &self.error {
-                    ui.label(RichText::new(err).size(10.0).color(theme::DANGER));
+                    ui.label(RichText::new(err).size(10.0).color(theme::danger()));
                 }
             });
         });
@@ -407,7 +394,7 @@ impl CalendarState {
                     Align2::CENTER_CENTER,
                     name.to_uppercase(),
                     FontId::proportional(9.0),
-                    theme::TEXT_FAINT,
+                    theme::text_faint(),
                 );
             }
         });
@@ -446,11 +433,11 @@ impl CalendarState {
         let weekend = matches!(date.weekday(), chrono::Weekday::Sat | chrono::Weekday::Sun);
 
         let fill = if selected {
-            theme::BG_CARD
+            theme::bg_card()
         } else if in_month {
-            theme::BG_APP
+            theme::bg_app()
         } else {
-            theme::BG_PANEL
+            theme::bg_panel()
         };
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, Rounding::ZERO, fill);
@@ -458,11 +445,11 @@ impl CalendarState {
             painter.rect_filled(
                 rect,
                 Rounding::ZERO,
-                Color32::from_rgba_unmultiplied(0, 0, 0, 22),
+                theme::tint(theme::bg_panel(), 150),
             );
         }
 
-        let line = Stroke::new(1.0, theme::LINE_SOFT);
+        let line = Stroke::new(1.0, theme::line_soft());
         painter.line_segment([rect.left_top(), rect.right_top()], line);
         painter.line_segment([rect.left_top(), rect.left_bottom()], line);
         painter.line_segment(
@@ -472,15 +459,15 @@ impl CalendarState {
 
         let center = egui::pos2(rect.left() + 16.0, rect.top() + 15.0);
         let number_color = if date == today {
-            painter.circle_filled(center, 9.5, theme::ACCENT);
-            theme::BG_APP
+            painter.circle_filled(center, 9.5, theme::accent());
+            theme::bg_app()
         } else if selected {
-            painter.circle_stroke(center, 9.5, Stroke::new(1.0, theme::ACCENT));
-            theme::ACCENT
+            painter.circle_stroke(center, 9.5, Stroke::new(1.0, theme::accent()));
+            theme::accent()
         } else if in_month {
-            theme::TEXT
+            theme::text()
         } else {
-            theme::TEXT_FAINT
+            theme::text_faint()
         };
         painter.text(
             center,
@@ -518,7 +505,7 @@ impl CalendarState {
                 egui::pos2(rect.left() + 5.0, y),
                 Vec2::new(inner_width, row_h - 1.0),
             );
-            painter.rect_filled(chip, Rounding::same(1.5), theme::event_tint(event.color));
+            painter.rect_filled(chip, theme::radius_sm(), theme::event_tint(event.color));
             painter.rect_filled(
                 Rect::from_min_size(chip.min, Vec2::new(2.0, chip.height())),
                 Rounding::same(1.0),
@@ -529,7 +516,7 @@ impl CalendarState {
                 Align2::LEFT_CENTER,
                 truncate(&event.title, max_chars),
                 FontId::proportional(8.5),
-                theme::TEXT,
+                theme::text(),
             );
             y += row_h + gap;
             drawn += 1;
@@ -544,14 +531,14 @@ impl CalendarState {
                     egui::pos2(rect.left() + 5.0, y),
                     Vec2::new(inner_width, row_h - 1.0),
                 );
-                painter.rect_filled(chip, Rounding::same(1.5), theme::BG_PANEL);
+                painter.rect_filled(chip, theme::radius_sm(), theme::bg_panel());
                 painter.circle_filled(
                     egui::pos2(chip.left() + 4.5, chip.center().y),
                     2.0,
                     if todo.done {
-                        theme::TEXT_FAINT
+                        theme::text_faint()
                     } else {
-                        theme::ACCENT
+                        theme::accent()
                     },
                 );
                 let prefix = todo
@@ -564,9 +551,9 @@ impl CalendarState {
                     truncate(&format!("{prefix}{}", todo.text), max_chars.saturating_sub(1)),
                     FontId::proportional(8.0),
                     if todo.done {
-                        theme::TEXT_FAINT
+                        theme::text_faint()
                     } else {
-                        theme::TEXT_DIM
+                        theme::text_dim()
                     },
                 );
                 y += row_h + gap;
@@ -580,7 +567,7 @@ impl CalendarState {
                 Align2::LEFT_TOP,
                 format!("+{} more", total - drawn),
                 FontId::proportional(8.0),
-                theme::TEXT_FAINT,
+                theme::text_faint(),
             );
         }
     }
@@ -607,7 +594,7 @@ impl CalendarState {
                 let selected = date == self.selected;
                 let painter = ui.painter();
                 if selected {
-                    painter.rect_filled(rect, Rounding::ZERO, theme::BG_PANEL);
+                    painter.rect_filled(rect, Rounding::ZERO, theme::bg_panel());
                 }
                 painter.text(
                     egui::pos2(rect.center().x, rect.top() + 5.0),
@@ -615,20 +602,20 @@ impl CalendarState {
                     date.format("%a").to_string().to_uppercase(),
                     FontId::proportional(9.0),
                     if selected {
-                        theme::ACCENT
+                        theme::accent()
                     } else {
-                        theme::TEXT_FAINT
+                        theme::text_faint()
                     },
                 );
                 let number_pos = egui::pos2(rect.center().x, rect.top() + 25.0);
                 if date == today {
-                    painter.circle_filled(number_pos, 10.0, theme::ACCENT);
+                    painter.circle_filled(number_pos, 10.0, theme::accent());
                     painter.text(
                         number_pos,
                         Align2::CENTER_CENTER,
                         date.day().to_string(),
                         FontId::proportional(10.5),
-                        theme::BG_APP,
+                        theme::bg_app(),
                     );
                 } else {
                     painter.text(
@@ -637,9 +624,9 @@ impl CalendarState {
                         date.day().to_string(),
                         FontId::proportional(12.0),
                         if selected {
-                            theme::TEXT
+                            theme::text()
                         } else {
-                            theme::TEXT_DIM
+                            theme::text_dim()
                         },
                     );
                 }
@@ -667,7 +654,7 @@ impl CalendarState {
                     Align2::RIGHT_CENTER,
                     "all-day",
                     FontId::proportional(8.5),
-                    theme::TEXT_FAINT,
+                    theme::text_faint(),
                 );
                 for index in 0..days {
                     let date = start + Duration::days(index);
@@ -676,7 +663,7 @@ impl CalendarState {
                     let painter = ui.painter();
                     painter.line_segment(
                         [rect.left_top(), rect.left_bottom()],
-                        Stroke::new(1.0, theme::LINE_SOFT),
+                        Stroke::new(1.0, theme::line_soft()),
                     );
                     let Some(list) = self.chips.get(&date) else {
                         continue;
@@ -687,14 +674,14 @@ impl CalendarState {
                             egui::pos2(rect.left() + 3.0, rect.top() + 2.0 + slot as f32 * 11.5),
                             Vec2::new(chip_w, 10.5),
                         );
-                        painter.rect_filled(chip_rect, Rounding::same(1.0), theme::BG_PANEL);
+                        painter.rect_filled(chip_rect, theme::radius_sm(), theme::bg_panel());
                         painter.circle_filled(
                             egui::pos2(chip_rect.left() + 4.5, chip_rect.center().y),
                             1.8,
                             if chip.done {
-                                theme::TEXT_FAINT
+                                theme::text_faint()
                             } else {
-                                theme::ACCENT
+                                theme::accent()
                             },
                         );
                         let prefix = chip
@@ -709,9 +696,9 @@ impl CalendarState {
                                 format!("{prefix}{}", chip.text),
                                 FontId::proportional(8.0),
                                 if chip.done {
-                                    theme::TEXT_FAINT
+                                    theme::text_faint()
                                 } else {
-                                    theme::TEXT_DIM
+                                    theme::text_dim()
                                 },
                             );
                     }
@@ -721,7 +708,7 @@ impl CalendarState {
                             Align2::RIGHT_BOTTOM,
                             format!("+{}", list.len() - 2),
                             FontId::proportional(8.0),
-                            theme::TEXT_FAINT,
+                            theme::text_faint(),
                         );
                     }
                 }
@@ -745,7 +732,7 @@ impl CalendarState {
                     let y = rect.top() + hour as f32 * hour_h;
                     ui.painter().line_segment(
                         [egui::pos2(rect.left() + gutter, y), egui::pos2(rect.right(), y)],
-                        Stroke::new(1.0, theme::LINE_SOFT),
+                        Stroke::new(1.0, theme::line_soft()),
                     );
                     if hour < 24 {
                         ui.painter().line_segment(
@@ -755,7 +742,7 @@ impl CalendarState {
                             ],
                             Stroke::new(
                                 1.0,
-                                Color32::from_rgba_unmultiplied(0x2f, 0x34, 0x3d, 120),
+                                theme::line_soft(),
                             ),
                         );
                         ui.painter().text(
@@ -763,7 +750,7 @@ impl CalendarState {
                             Align2::RIGHT_TOP,
                             format!("{hour:02}:00"),
                             FontId::monospace(8.5),
-                            theme::TEXT_FAINT,
+                            theme::text_faint(),
                         );
                     }
                 }
@@ -772,7 +759,7 @@ impl CalendarState {
                     let x = rect.left() + gutter + index as f32 * col_w;
                     ui.painter().line_segment(
                         [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
-                        Stroke::new(1.0, theme::LINE_SOFT),
+                        Stroke::new(1.0, theme::line_soft()),
                     );
                 }
 
@@ -826,7 +813,7 @@ impl CalendarState {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                         }
                         let painter = ui.painter();
-                        painter.rect_filled(block, Rounding::same(2.0), theme::event_tint(event.color));
+                        painter.rect_filled(block, theme::radius_sm(), theme::event_tint(event.color));
                         painter.rect_filled(
                             Rect::from_min_size(block.min, Vec2::new(2.5, block.height())),
                             Rounding::same(1.0),
@@ -839,9 +826,9 @@ impl CalendarState {
                             truncate(&event.title, max_chars),
                             FontId::proportional(9.5),
                             if self.conflicts.contains(&event.id) {
-                                theme::DANGER
+                                theme::danger()
                             } else {
-                                theme::TEXT
+                                theme::text()
                             },
                         );
                         if block.height() > 27.0 {
@@ -854,7 +841,7 @@ impl CalendarState {
                                 Align2::LEFT_TOP,
                                 format!("{}–{}", event.start.format("%H:%M"), end),
                                 FontId::proportional(8.0),
-                                theme::TEXT_DIM,
+                                theme::text_dim(),
                             );
                         }
                     }
@@ -867,11 +854,11 @@ impl CalendarState {
                     let minutes = now.hour() as f32 * 60.0 + now.minute() as f32;
                     let y = rect.top() + minutes / 60.0 * hour_h;
                     let x = rect.left() + gutter + index * col_w;
-                    let stroke = Stroke::new(1.5, theme::DANGER);
+                    let stroke = Stroke::new(1.5, theme::danger());
                     ui.painter()
                         .line_segment([egui::pos2(x + 2.0, y), egui::pos2(x + col_w, y)], stroke);
                     ui.painter()
-                        .circle_filled(egui::pos2(x + 2.0, y), 2.5, theme::DANGER);
+                        .circle_filled(egui::pos2(x + 2.0, y), 2.5, theme::danger());
                 }
 
                 if let Some(hour) = scroll_hour {
@@ -978,7 +965,7 @@ impl CalendarState {
             let (rect, _) = ui.allocate_exact_size(Vec2::new(38.0, 38.0), Sense::hover());
             let painter = ui.painter();
             if date == today {
-                painter.circle_filled(rect.center(), 17.0, theme::ACCENT);
+                painter.circle_filled(rect.center(), 17.0, theme::accent());
             }
             painter.text(
                 rect.center(),
@@ -986,9 +973,9 @@ impl CalendarState {
                 date.day().to_string(),
                 theme::display(17.0),
                 if date == today {
-                    theme::BG_APP
+                    theme::bg_app()
                 } else {
-                    theme::TEXT
+                    theme::text()
                 },
             );
             ui.vertical(|ui| {
@@ -996,15 +983,7 @@ impl CalendarState {
                 ui_kit::meta(ui, date.format("%B %Y").to_string());
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("+ Event").size(10.5))
-                            .fill(theme::BG_CARD)
-                            .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-                            .rounding(Rounding::ZERO),
-                    )
-                    .clicked()
-                {
+                if ui_kit::primary_button(ui, "+ Event").clicked() {
                     self.draft = Some(EventDraft::new(date));
                 }
             });
@@ -1016,7 +995,7 @@ impl CalendarState {
             ui.label(
                 RichText::new("No events today.")
                     .size(10.5)
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::text_faint()),
             );
         }
 
@@ -1035,12 +1014,12 @@ impl CalendarState {
                             RichText::new(&event.title)
                                 .size(12.0)
                                 .strong()
-                                .color(if clash { theme::DANGER } else { theme::TEXT }),
+                                .color(if clash { theme::danger() } else { theme::text() }),
                         );
                         ui.label(
                             RichText::new(event.duration_label())
                                 .size(10.0)
-                                .color(theme::TEXT_DIM),
+                                .color(theme::text_dim()),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1056,14 +1035,14 @@ impl CalendarState {
                     ui.label(
                         RichText::new("Clashes with another block on this day")
                             .size(9.5)
-                            .color(theme::DANGER),
+                            .color(theme::danger()),
                     );
                 }
                 if !event.notes.trim().is_empty() {
                     ui.label(
                         RichText::new(&event.notes)
                             .size(10.0)
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::text_faint()),
                     );
                 }
             });
@@ -1107,7 +1086,7 @@ impl CalendarState {
                 RichText::new("Nothing written for this day. Blank days are never saved.")
                     .size(10.5)
                     .italics()
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::text_faint()),
             );
         } else {
             for chip in &chips {
@@ -1120,9 +1099,9 @@ impl CalendarState {
                             ui_kit::Icon::Circle
                         },
                         if chip.done {
-                            theme::TEXT_FAINT
+                            theme::text_faint()
                         } else {
-                            theme::ACCENT
+                            theme::accent()
                         },
                     );
                     if let Some(time) = chip.time {
@@ -1130,13 +1109,13 @@ impl CalendarState {
                             RichText::new(time.format("%H:%M").to_string())
                                 .size(10.0)
                                 .monospace()
-                                .color(theme::TEXT_DIM),
+                                .color(theme::text_dim()),
                         );
                     }
                     ui.label(RichText::new(&chip.text).size(11.5).color(if chip.done {
-                        theme::TEXT_FAINT
+                        theme::text_faint()
                     } else {
-                        theme::TEXT
+                        theme::text()
                     }));
                 });
             }
@@ -1166,7 +1145,7 @@ impl CalendarState {
             .open(&mut window_open)
             .default_width(380.0)
             .show(ctx, |ui| {
-                ui.label(RichText::new("Title").size(10.0).color(theme::TEXT_FAINT));
+                ui.label(RichText::new("Title").size(10.0).color(theme::text_faint()));
                 ui.add(
                     egui::TextEdit::singleline(&mut draft.title)
                         .hint_text("What is this time for?")
@@ -1174,7 +1153,7 @@ impl CalendarState {
                 );
 
                 ui.add_space(6.0);
-                ui.label(RichText::new("Date").size(10.0).color(theme::TEXT_FAINT));
+                ui.label(RichText::new("Date").size(10.0).color(theme::text_faint()));
                 ui.horizontal(|ui| {
                     crate::ui_pickers::required_date_picker(ui, &mut draft.date);
                 });
@@ -1183,7 +1162,7 @@ impl CalendarState {
                 ui.label(
                     RichText::new("Reserved from / to")
                         .size(10.0)
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
                 ui.horizontal(|ui| {
                     let mut start =
@@ -1192,7 +1171,7 @@ impl CalendarState {
                         draft.start_hour = (start / 60) as i32;
                         draft.start_min = (start % 60) as i32;
                     }
-                    ui.label(RichText::new("to").size(10.0).color(theme::TEXT_FAINT));
+                    ui.label(RichText::new("to").size(10.0).color(theme::text_faint()));
                     let mut end =
                         draft.end_hour.clamp(0, 23) as u32 * 60 + draft.end_min.clamp(0, 59) as u32;
                     if crate::ui_pickers::time_picker(ui, &mut end).changed() {
@@ -1202,18 +1181,19 @@ impl CalendarState {
                 });
 
                 ui.add_space(6.0);
-                ui.label(RichText::new("Colour").size(10.0).color(theme::TEXT_FAINT));
+                ui.label(RichText::new("Colour").size(10.0).color(theme::text_faint()));
                 ui.horizontal(|ui| {
                     for color in EventColor::ALL {
                         let selected = draft.color == color;
+                        // Swatch: round, one accent ring marks the choice.
                         let button = egui::Button::new(" ")
                             .fill(theme::event_color(color))
                             .stroke(if selected {
-                                Stroke::new(2.0, theme::TEXT)
+                                Stroke::new(2.0, theme::accent())
                             } else {
                                 Stroke::NONE
                             })
-                            .rounding(Rounding::same(1.0))
+                            .rounding(theme::radius_round())
                             .min_size(Vec2::new(24.0, 16.0));
                         if ui.add(button).on_hover_text(color.label()).clicked() {
                             draft.color = color;
@@ -1222,7 +1202,7 @@ impl CalendarState {
                 });
 
                 ui.add_space(6.0);
-                ui.label(RichText::new("Notes").size(10.0).color(theme::TEXT_FAINT));
+                ui.label(RichText::new("Notes").size(10.0).color(theme::text_faint()));
                 ui.add(
                     egui::TextEdit::multiline(&mut draft.notes)
                         .desired_rows(2)
@@ -1232,22 +1212,20 @@ impl CalendarState {
 
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if ui
-                        .button(if draft.id.is_some() {
-                            "Save changes"
-                        } else {
-                            "Create event"
-                        })
-                        .clicked()
-                    {
+                    let label = if draft.id.is_some() {
+                        "Save changes"
+                    } else {
+                        "Create event"
+                    };
+                    if ui_kit::primary_button(ui, label).clicked() {
                         save = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui_kit::ghost_button(ui, "Cancel").clicked() {
                         cancel = true;
                     }
                     if draft.id.is_some() {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.button("Delete").clicked() {
+                            if ui_kit::danger_button(ui, "Delete").clicked() {
                                 delete = true;
                             }
                         });
@@ -1409,7 +1387,7 @@ pub fn sidebar(ui: &mut egui::Ui, state: &mut CalendarState) {
                     RichText::new("Nothing booked. Add events from any day.")
                         .size(10.5)
                         .italics()
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
                 return;
             }
@@ -1429,9 +1407,8 @@ pub fn sidebar(ui: &mut egui::Ui, state: &mut CalendarState) {
                     };
                     ui.label(
                         RichText::new(day_label.to_uppercase())
-                            .size(8.5)
-                            .family(theme::display_family())
-                            .color(theme::TEXT_FAINT),
+                            .size(9.0)
+                            .color(theme::text_faint()),
                     );
                     current = Some(event.date);
                 }
@@ -1445,12 +1422,12 @@ pub fn sidebar(ui: &mut egui::Ui, state: &mut CalendarState) {
                         ui.label(
                             RichText::new(&event.title)
                                 .size(11.5)
-                                .color(if clash { theme::DANGER } else { theme::TEXT }),
+                                .color(if clash { theme::danger() } else { theme::text() }),
                         );
                         ui.label(
                             RichText::new(event.duration_label())
                                 .size(9.0)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::text_faint()),
                         );
                     });
                 });

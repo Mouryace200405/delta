@@ -37,6 +37,7 @@ mod ui_notes;
 mod ui_pickers;
 mod ui_settings;
 mod ui_sync;
+mod ui_vaults;
 
 use std::path::PathBuf;
 
@@ -49,6 +50,12 @@ pub fn install_clipboard(get: fn() -> Option<String>) {
 /// Give the phone build its system clipboard writer (copy and cut).
 pub fn install_clipboard_set(set: fn(&str) -> bool) {
     clipboard::install_set(set);
+}
+
+/// Give the phone build a reader for pictures on the system clipboard. It
+/// returns the encoded image bytes of the copied picture (a content URI).
+pub fn install_clipboard_picture(get: fn() -> Option<Vec<u8>>) {
+    clipboard::install_picture(get);
 }
 
 /// The running app's context, so the phone shell can ask for a redraw when

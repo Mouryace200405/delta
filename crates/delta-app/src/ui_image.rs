@@ -254,27 +254,159 @@ pub fn import(root: &Path, source: &Path) -> Result<String, String> {
     Ok(format!("assets/{file}"))
 }
 
+/// Decode encoded picture bytes in any format the image crate knows, plus SVG.
+fn decode_clipboard_bytes(bytes: &[u8]) -> Option<image::RgbaImage> {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        let trimmed = text.trim_start();
+        if trimmed.starts_with("<svg") || trimmed.starts_with("<?xml") {
+            if let Some(image) = svg::rasterize(text, SVG_WIDTH, SVG_WIDTH) {
+                let rgba: Vec<u8> = image
+                    .pixels
+                    .iter()
+                    .flat_map(|pixel| pixel.to_srgba_unmultiplied())
+                    .collect();
+                return image::RgbaImage::from_raw(
+                    image.size[0] as u32,
+                    image.size[1] as u32,
+                    rgba,
+                );
+            }
+        }
+    }
+    image::load_from_memory(bytes)
+        .ok()
+        .map(|decoded| decoded.to_rgba8())
+}
+
 /// RGBA pixels of a picture on the clipboard, for a screenshot or a copied
 /// image that exists only as pixels. `None` when the clipboard has no picture.
 #[cfg(not(target_os = "android"))]
 pub fn clipboard_picture() -> Option<image::RgbaImage> {
     let mut clipboard = arboard::Clipboard::new().ok()?;
-    let data = clipboard.get_image().ok()?;
-    let expected = data.width.checked_mul(data.height)?.checked_mul(4)?;
-    if data.width == 0 || data.height == 0 || data.bytes.len() < expected {
-        return None;
+    if let Ok(data) = clipboard.get_image() {
+        let expected = data.width.checked_mul(data.height).and_then(|px| px.checked_mul(4));
+        if let Some(expected) = expected {
+            if data.width > 0 && data.height > 0 && data.bytes.len() >= expected {
+                if let Some(picture) =
+                    image::RgbaImage::from_raw(data.width as u32, data.height as u32, data.bytes.into_owned())
+                {
+                    return Some(picture);
+                }
+            }
+        }
     }
-    image::RgbaImage::from_raw(
-        data.width as u32,
-        data.height as u32,
-        data.bytes.into_owned(),
-    )
+    // arboard reads PNG only on Linux. Fetch whatever image/* type the source
+    // app offered (JPEG, WebP, GIF, BMP, TIFF, SVG).
+    crate::clipboard::get_image_bytes().and_then(|bytes| decode_clipboard_bytes(&bytes))
 }
 
-/// Android has no desktop clipboard to read pixels from yet.
+/// On a phone a copied picture is a content URI: the entry point reads its
+/// bytes through the system clipboard, and the image crate decodes them.
+/// Some apps copy only HTML or text that carries a `data:image` URI, so that
+/// form is read from the clipboard text as a fallback.
 #[cfg(target_os = "android")]
 pub fn clipboard_picture() -> Option<image::RgbaImage> {
+    if let Some(picture) = crate::clipboard::get_picture()
+        .as_deref()
+        .and_then(decode_clipboard_bytes)
+    {
+        return Some(picture);
+    }
+    crate::clipboard::get_text()
+        .as_deref()
+        .and_then(data_uri_picture)
+}
+
+/// A picture named or embedded in clipboard text or HTML: a `data:image` URI,
+/// or a local `file://` / absolute image path inside an `<img src=...>` tag.
+pub fn picture_from_text(text: &str) -> Option<image::RgbaImage> {
+    if let Some(picture) = data_uri_picture(text) {
+        return Some(picture);
+    }
+    for source in image_sources_in(text) {
+        let path = match source.strip_prefix("file://") {
+            Some(rest) => PathBuf::from(percent_decode(rest)),
+            None => PathBuf::from(source),
+        };
+        if path.is_file() && embeddable(&path) {
+            if let Some(picture) = decode_clipboard_bytes(&std::fs::read(&path).ok()?) {
+                return Some(picture);
+            }
+        }
+    }
     None
+}
+
+/// Local image paths found in HTML `src` / `href` attributes or plain paths.
+fn image_sources_in(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    for key in ["src=", "SRC="] {
+        while let Some(at) = rest.find(key) {
+            let after = &rest[at + key.len()..];
+            let quote = after.chars().next();
+            if matches!(quote, Some('"') | Some('\'')) {
+                let q = quote.unwrap();
+                let body = &after[1..];
+                if let Some(end) = body.find(q) {
+                    let value = body[..end].trim();
+                    if value.starts_with("file://") || Path::new(value).is_absolute() {
+                        found.push(value.to_string());
+                    }
+                    rest = &body[end + 1..];
+                    continue;
+                }
+            }
+            rest = after;
+        }
+        rest = text;
+    }
+    found
+}
+
+/// A picture held in text as a `data:image/...;base64,...` URI, as an HTML
+/// `img` tag or a copied image URL often carries it. `None` for other text.
+pub fn data_uri_picture(text: &str) -> Option<image::RgbaImage> {
+    let start = text.find("data:image/")?;
+    let rest = &text[start..];
+    let marker = rest.find("base64,")?;
+    let header = &rest[..marker];
+    if header.contains(['"', '\'', '<', '>', '\n', '\r']) {
+        return None;
+    }
+    let data = &rest[marker + "base64,".len()..];
+    let end = data
+        .find(|ch: char| matches!(ch, '"' | '\'' | ')' | '>' | '<' | ' ' | '\n' | '\r' | '\t'))
+        .unwrap_or(data.len());
+    let bytes = base64_decode(&data[..end])?;
+    let decoded = image::load_from_memory(&bytes).ok()?;
+    Some(decoded.to_rgba8())
+}
+
+fn base64_decode(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+    for byte in input.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' => break,
+            b'\n' | b'\r' | b' ' | b'\t' => continue,
+            _ => return None,
+        };
+        buffer = (buffer << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
 }
 
 /// Local image files named by clipboard text: one plain path, or a `file://`
@@ -344,6 +476,47 @@ pub fn save_pasted(root: &Path, picture: &image::RgbaImage) -> Result<String, St
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_else(|| "pasted.png".to_string());
     Ok(format!("assets/{file}"))
+}
+
+#[cfg(test)]
+mod data_uri_tests {
+    use super::*;
+
+    #[test]
+    fn base64_round_trips_and_ignores_whitespace() {
+        let bytes = [0u8, 1, 2, 3, 250, 251, 252, 253, 254, 255];
+        let encoded = "AAEC A/r7/P3+/w==";
+        assert_eq!(base64_decode(encoded).unwrap(), bytes);
+        assert_eq!(base64_decode("AAEC").unwrap(), bytes[..3]);
+    }
+
+    #[test]
+    fn a_data_uri_inside_html_is_found() {
+        let mut png = Vec::new();
+        let image = image::RgbaImage::from_pixel(1, 1, image::Rgba([10, 20, 30, 255]));
+        image
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut encoded = String::new();
+        for chunk in png.chunks(3) {
+            let a = chunk[0] as u32;
+            let b = chunk.get(1).copied().unwrap_or(0) as u32;
+            let c = chunk.get(2).copied().unwrap_or(0) as u32;
+            let n = (a << 16) | (b << 8) | c;
+            encoded.push(TABLE[((n >> 18) & 63) as usize] as char);
+            encoded.push(TABLE[((n >> 12) & 63) as usize] as char);
+            encoded.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+            encoded.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+        }
+        let html = format!(
+            "<img src=\"data:image/png;base64,{encoded}\"> and <img src=\"https://example.com/a.png\">"
+        );
+        let got = data_uri_picture(&html).expect("the inline image decodes");
+        assert_eq!(got.dimensions(), (1, 1));
+        assert_eq!(got.get_pixel(0, 0).0, [10, 20, 30, 255]);
+        assert!(data_uri_picture("just some text").is_none());
+    }
 }
 
 fn hash(text: &str) -> u64 {

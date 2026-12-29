@@ -57,6 +57,12 @@ pub fn safe_insets() -> (f32, f32) {
     (safe_top(), safe_bottom())
 }
 
+/// The safe area for pages that draw outside the phone shell, such as the
+/// first-start welcome page.
+pub fn safe_areas() -> (f32, f32) {
+    (safe_top(), safe_bottom())
+}
+
 fn safe_top() -> f32 {
     f32::from_bits(SAFE_TOP.load(Ordering::Relaxed))
 }
@@ -103,7 +109,7 @@ pub fn update(app: &mut VaultApp, ctx: &egui::Context, vault: &Vault) {
     let bottom = if keyboard > 0.0 { keyboard + 6.0 } else { 6.0 };
     egui::CentralPanel::default()
         .frame(
-            egui::Frame::none().fill(theme::BG_APP).inner_margin(egui::Margin {
+            egui::Frame::none().fill(theme::bg_app()).inner_margin(egui::Margin {
                 left: 10.0,
                 right: 10.0,
                 top: 6.0,
@@ -139,7 +145,7 @@ fn app_bar(app: &mut VaultApp, ctx: &egui::Context) {
         .exact_height(BAR + safe_top())
         .frame(
             egui::Frame::none()
-                .fill(theme::BG_PANEL)
+                .fill(theme::bg_panel())
                 .inner_margin(egui::Margin {
                     left: 8.0,
                     right: 8.0,
@@ -152,7 +158,7 @@ fn app_bar(app: &mut VaultApp, ctx: &egui::Context) {
                 // The mark, so the app carries its own logo on the phone too.
                 let (mark, _) =
                     ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
-                crate::logo::draw(ui.painter(), mark, theme::ACCENT, theme::BG_PANEL);
+                crate::logo::draw(ui.painter(), mark, theme::accent(), theme::bg_panel());
                 ui.add_space(2.0);
 
                 if touch_button(ui, ui_kit::Icon::Panel, "notes and folders").clicked() {
@@ -177,7 +183,7 @@ fn app_bar(app: &mut VaultApp, ctx: &egui::Context) {
                     Layout::left_to_right(Align::Center),
                     |ui| {
                         ui.add(
-                            egui::Label::new(RichText::new(title).size(14.0).color(theme::TEXT))
+                            egui::Label::new(RichText::new(title).size(14.0).color(theme::text()))
                                 .truncate(),
                         );
                     },
@@ -251,8 +257,7 @@ fn nav_bar(app: &mut VaultApp, ctx: &egui::Context) {
         .exact_height(NAV + safe_bottom())
         .frame(
             egui::Frame::none()
-                .fill(theme::BG_PANEL)
-                .stroke(Stroke::new(1.0, theme::LINE_SOFT))
+                .fill(theme::bg_panel())
                 .inner_margin(egui::Margin {
                     left: 6.0,
                     right: 6.0,
@@ -286,13 +291,19 @@ fn nav_tab(
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(width, NAV - 8.0), Sense::click());
     let color = if selected {
-        theme::ACCENT
+        theme::accent_text()
     } else {
-        theme::TEXT_DIM
+        theme::text_dim()
     };
-    if response.is_pointer_button_down_on() {
+    if selected {
         ui.painter()
-            .rect_filled(rect, Rounding::ZERO, theme::BG_ACTIVE);
+            .rect_filled(rect, theme::radius_surface(), theme::bg_selected());
+    } else if response.is_pointer_button_down_on() {
+        ui.painter()
+            .rect_filled(rect, theme::radius_surface(), theme::bg_active());
+    } else if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, theme::radius_surface(), theme::bg_hover());
     }
     let glyph = egui::Rect::from_center_size(
         egui::pos2(rect.center().x, rect.top() + 15.0),
@@ -331,9 +342,12 @@ fn status_toast(app: &mut VaultApp, ctx: &egui::Context) {
         .order(egui::Order::Foreground)
         .interactable(false)
         .show(ctx, |ui| {
+            // Floating toast: the one shared elevation, hairline and status dot.
             egui::Frame::none()
-                .fill(theme::BG_CARD)
-                .stroke(Stroke::new(1.0, tone))
+                .fill(theme::bg_elevated())
+                .stroke(Stroke::new(1.0, theme::line_soft()))
+                .rounding(theme::radius_floating())
+                .shadow(theme::floating_shadow())
                 .inner_margin(egui::Margin::symmetric(10.0, 7.0))
                 .show(ui, |ui| {
                     ui.set_max_width(width);
@@ -343,7 +357,7 @@ fn status_toast(app: &mut VaultApp, ctx: &egui::Context) {
                             egui::Label::new(
                                 RichText::new(text)
                                     .size(10.5)
-                                    .color(theme::TEXT),
+                                    .color(theme::text()),
                             )
                             .truncate(),
                         );
@@ -403,8 +417,7 @@ fn drawer(app: &mut VaultApp, ctx: &egui::Context, vault: &Vault) {
         .exact_width(width)
         .frame(
             egui::Frame::none()
-                .fill(theme::BG_PANEL)
-                .stroke(Stroke::new(1.0, theme::LINE_SOFT))
+                .fill(theme::bg_panel())
                 .inner_margin(egui::Margin {
                     left: 10.0,
                     right: 10.0,
@@ -413,6 +426,22 @@ fn drawer(app: &mut VaultApp, ctx: &egui::Context, vault: &Vault) {
                 }),
         )
         .show(ctx, |ui| {
+            // The vault switcher sits at the foot of the drawer, the way
+            // Obsidian puts it in the sidebar.
+            egui::TopBottomPanel::bottom("mobile_vault_switch")
+                .frame(
+                    egui::Frame::none()
+                        .fill(theme::bg_panel())
+                        .inner_margin(egui::Margin {
+                            left: 0.0,
+                            right: 0.0,
+                            top: 6.0,
+                            bottom: 0.0,
+                        }),
+                )
+                .show_inside(ui, |ui| {
+                    crate::ui_vaults::switcher(app, ui, vault, true);
+                });
             ui.horizontal(|ui| {
                 ui_kit::title(ui, "Vault", 15.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -436,7 +465,7 @@ fn drawer(app: &mut VaultApp, ctx: &egui::Context, vault: &Vault) {
                 if let Some(err) = app.explorer.error.clone() {
                     ui.add_space(4.0);
                     ui.add(egui::Label::new(
-                        RichText::new(err).size(10.5).color(theme::DANGER),
+                        RichText::new(err).size(10.5).color(theme::danger()),
                     ));
                 }
             });
@@ -452,7 +481,10 @@ fn touch_button(ui: &mut egui::Ui, icon: ui_kit::Icon, tooltip: &str) -> egui::R
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
     if response.is_pointer_button_down_on() {
         ui.painter()
-            .rect_filled(rect, Rounding::ZERO, theme::BG_ACTIVE);
+            .rect_filled(rect, theme::radius_surface(), theme::bg_selected());
+    } else if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, theme::radius_surface(), theme::bg_hover());
     }
     let glyph = egui::Rect::from_center_size(rect.center(), Vec2::splat(19.0));
     ui_kit::draw_icon(
@@ -460,9 +492,9 @@ fn touch_button(ui: &mut egui::Ui, icon: ui_kit::Icon, tooltip: &str) -> egui::R
         glyph,
         icon,
         if response.hovered() {
-            theme::TEXT
+            theme::text()
         } else {
-            theme::TEXT_DIM
+            theme::text_dim()
         },
     );
     response.on_hover_text(tooltip)
@@ -732,6 +764,131 @@ mod tests {
                 texts.iter().map(|(text, _)| text.clone()).collect::<Vec<_>>()
             );
         }
+    }
+
+    #[test]
+    fn the_phone_journal_has_touch_controls() {
+        let (mut app, vault) = boot("journal-touch");
+        let ctx = ctx();
+        app.docs
+            .open_journal(&vault, chrono::Local::now().date_naive());
+        let texts = draw(&ctx, &mut app, &vault, PHONE).texts;
+        for label in ["Add todo", "Open calendar"] {
+            assert!(
+                texts.iter().any(|(text, _)| text == label),
+                "the phone journal should paint {label}: {:?}",
+                texts.iter().map(|(text, _)| text.clone()).collect::<Vec<_>>()
+            );
+        }
+        for word in ["morning", "todos"] {
+            assert!(
+                texts
+                    .iter()
+                    .any(|(text, _)| text.to_lowercase().contains(word)),
+                "the phone journal should paint {word}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_drawer_has_the_vault_switcher() {
+        let (mut app, vault) = boot("switch-row");
+        let ctx = ctx();
+        app.mobile.drawer = true;
+        let texts = draw(&ctx, &mut app, &vault, PHONE).texts;
+        assert!(
+            texts.iter().any(|(text, _)| text == "switch vault"),
+            "the drawer ends with the vault switcher: {:?}",
+            texts.iter().map(|(text, _)| text.clone()).collect::<Vec<_>>()
+        );
+
+        // The switcher opens the picker over the page, from the top of the screen.
+        app.mobile.drawer = false;
+        app.show_vault_panel = true;
+        let _ = ctx.run(input(PHONE), |ctx| crate::ui_vaults::overlay(&mut app, ctx));
+        let output = ctx.run(input(PHONE), |ctx| crate::ui_vaults::overlay(&mut app, ctx));
+        let mut title_top = None;
+        let mut has_close = false;
+        for clipped in &output.shapes {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                if text.galley.job.text == "Vaults" {
+                    title_top = Some(text.pos.y);
+                }
+                if text.galley.job.text == "Close" {
+                    has_close = true;
+                }
+            }
+        }
+        let top = title_top.expect("the picker title is painted");
+        assert!(top < 80.0, "the picker starts at the top, not below the screen: y={top}");
+        assert!(has_close, "the picker has its close button");
+    }
+
+    #[test]
+    fn first_start_offers_vault_setup_and_browses_folders() {
+        let (mut app, _vault) = boot("welcome");
+        let ctx = ctx();
+        app.vault = None;
+        app.recents.clear();
+        app.startup_error = None;
+        app.vaults.reset();
+
+        let draw_welcome = |app: &mut VaultApp, events: Vec<egui::Event>| {
+            let mut raw = input(PHONE);
+            raw.events = events;
+            let _ = ctx.run(raw, |ctx| crate::ui_vaults::welcome(app, ctx, true));
+            let output = ctx.run(input(PHONE), |ctx| crate::ui_vaults::welcome(app, ctx, true));
+            output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => Some((
+                        text.galley.job.text.clone(),
+                        egui::Rect::from_min_size(text.pos, text.galley.size()),
+                    )),
+                    _ => None,
+                })
+                .collect::<Vec<(String, egui::Rect)>>()
+        };
+
+        let start = draw_welcome(&mut app, Vec::new());
+        for label in ["Choose a vault to start.", "Open this folder", "Browse folders", "Create vault"] {
+            assert!(
+                start.iter().any(|(text, _)| text == label),
+                "the welcome page should paint {label}: {:?}",
+                start.iter().map(|(text, _)| text.clone()).collect::<Vec<_>>()
+            );
+        }
+
+        let pos = start
+            .iter()
+            .find(|(text, _)| text == "Browse folders")
+            .map(|(_, rect)| rect.center())
+            .expect("browse button");
+        draw_welcome(&mut app, vec![egui::Event::PointerMoved(pos)]);
+        draw_welcome(
+            &mut app,
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            }],
+        );
+        let after = draw_welcome(
+            &mut app,
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
+        );
+        assert!(
+            after.iter().any(|(text, _)| text == "Use this folder"),
+            "the folder browser opens: {:?}",
+            after.iter().map(|(text, _)| text.clone()).collect::<Vec<_>>()
+        );
     }
 
     #[test]

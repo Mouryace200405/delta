@@ -158,12 +158,12 @@ fn table_view(
     avail: f32,
     editing: Option<(usize, usize)>,
 ) -> Option<TableView> {
-    let body = egui::FontId::monospace(theme::MONO_SIZE);
+    let body = egui::FontId::monospace(theme::mono_size());
     // No row is bold by itself: a cell is bold because it says `**bold**`, so
     // the header row reads like every other row and the marks always show.
-    let bold_font = theme::bold(theme::MONO_SIZE);
-    let italic_font = theme::italic(theme::MONO_SIZE);
-    let code_font = egui::FontId::monospace(theme::MONO_SIZE - 1.0);
+    let bold_font = theme::bold(theme::mono_size());
+    let italic_font = theme::italic(theme::mono_size());
+    let code_font = egui::FontId::monospace(theme::mono_size() - 1.0);
     // Cells are laid out by the editor itself, so a cell holds every mark a
     // line holds: headings, lists, quotes, tasks, links, code and highlights.
     let faces = ui_editor::Faces {
@@ -201,7 +201,7 @@ fn table_view(
             let (job, _) = ui_editor::cell_job(
                 cell,
                 &faces,
-                theme::TEXT,
+                theme::text(),
                 editing == Some((index, column)),
                 f32::INFINITY,
             );
@@ -242,7 +242,7 @@ fn table_view(
             let (job, map) = ui_editor::cell_job(
                 cell,
                 &faces,
-                theme::TEXT,
+                theme::text(),
                 editing == Some((index, column)),
                 wrap,
             );
@@ -424,7 +424,7 @@ pub fn plan(
                     fonts.layout(
                         text.clone(),
                         theme::italic(MATH_SIZE),
-                        theme::MATH,
+                        theme::math(),
                         (width - 24.0).max(40.0),
                     )
                 });
@@ -559,26 +559,26 @@ pub fn paint(
 
         match &block.kind {
             Kind::Texture(texture) => {
-                painter.rect_filled(area, Rounding::same(3.0), theme::BG_APP);
+                painter.rect_filled(area, Rounding::same(3.0), theme::bg_app());
                 ui_image::paint_fit(&painter, area.shrink(2.0), texture);
             }
             Kind::Mermaid(code) => {
-                painter.rect_filled(area, Rounding::same(3.0), theme::BG_APP);
+                painter.rect_filled(area, Rounding::same(3.0), theme::bg_app());
                 let _ = mermaid::paint(&painter, area.shrink(4.0), code);
             }
             Kind::Math(text) => {
-                painter.rect_filled(area, Rounding::same(3.0), theme::BG_CARD);
+                painter.rect_filled(area, Rounding::same(3.0), theme::bg_card());
                 let galley = painter.layout(
                     text.clone(),
                     theme::italic(MATH_SIZE),
-                    theme::MATH,
+                    theme::math(),
                     (area.width() - 24.0).max(40.0),
                 );
                 let at = egui::pos2(
                     area.center().x - galley.size().x * 0.5,
                     area.center().y - galley.size().y * 0.5,
                 );
-                painter.galley(at, galley, theme::MATH);
+                painter.galley(at, galley, theme::math());
             }
                         Kind::Table(view) => {
                 let grid = Rect::from_min_size(
@@ -591,13 +591,13 @@ pub fn paint(
                 // The table sits on the note's own surface, like a real note
                 // table, and only the header row gets the card tint. An inline
                 // code chip (a card shade) then still shows inside a cell.
-                painter.rect_filled(grid, Rounding::same(3.0), theme::BG_APP);
+                painter.rect_filled(grid, Rounding::same(3.0), theme::bg_app());
                 if let Some(height) = view.heights.first() {
                     let header = Rect::from_min_size(
                         grid.min,
                         Vec2::new(grid.width(), *height),
                     );
-                    painter.rect_filled(header, Rounding::same(3.0), theme::BG_CARD);
+                    painter.rect_filled(header, Rounding::same(3.0), theme::bg_card());
                 }
                 let mut y = grid.top();
                 for (index, row) in view.rows.iter().enumerate() {
@@ -651,7 +651,7 @@ pub fn paint(
                             painter.vline(
                                 x,
                                 egui::Rangef::new(y, y + height),
-                                Stroke::new(1.0, theme::LINE_SOFT),
+                                Stroke::new(1.0, theme::line_soft()),
                             );
                         }
                         let hit = ui.interact(
@@ -678,12 +678,12 @@ pub fn paint(
                                 caret = Some(cell_caret(buf, *line, column) + source);
                             }
                         }
-                        inside.galley(egui::pos2(text_x, text_y), galley, theme::TEXT);
+                        inside.galley(egui::pos2(text_x, text_y), galley, theme::text());
                         if let Some((at, height)) = caret_at {
                             inside.vline(
                                 at.x,
                                 egui::Rangef::new(at.y, at.y + height),
-                                Stroke::new(1.5, theme::ACCENT),
+                                Stroke::new(1.5, theme::accent()),
                             );
                         }
                         x += width;
@@ -693,14 +693,14 @@ pub fn paint(
                         painter.hline(
                             egui::Rangef::new(grid.left(), x),
                             y,
-                            Stroke::new(if index == 0 { 1.2 } else { 1.0 }, theme::LINE_SOFT),
+                            Stroke::new(if index == 0 { 1.2 } else { 1.0 }, theme::line_soft()),
                         );
                     }
                 }
                 painter.rect_stroke(
                     grid,
                     Rounding::same(3.0),
-                    Stroke::new(1.0, theme::LINE_SOFT),
+                    Stroke::new(1.0, theme::line_soft()),
                 );
 
                 // The "+" bars and the four-dot grip ride the grid's own last
@@ -730,7 +730,7 @@ pub fn paint(
                     painter.rect_filled(
                         bar,
                         Rounding::same(1.0),
-                        if hot { theme::ACCENT } else { theme::LINE_SOFT },
+                        if hot { theme::accent() } else { theme::line_soft() },
                     );
                     if hot {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -740,7 +740,7 @@ pub fn paint(
                         egui::Align2::CENTER_CENTER,
                         "+",
                         egui::FontId::monospace(9.0),
-                        if hot { theme::TEXT } else { theme::TEXT_DIM },
+                        if hot { theme::text() } else { theme::text_dim() },
                     );
                 }
                 if add_row.clicked() {
@@ -805,14 +805,14 @@ pub fn paint(
                 painter.rect_filled(
                     grip,
                     Rounding::same(2.0),
-                    if active { theme::BG_ACTIVE } else { theme::BG_CARD },
+                    if active { theme::bg_active() } else { theme::bg_card() },
                 );
                 painter.rect_stroke(
                     grip,
                     Rounding::same(2.0),
-                    Stroke::new(1.0, if active { theme::ACCENT } else { theme::LINE_SOFT }),
+                    Stroke::new(1.0, if active { theme::accent() } else { theme::line_soft() }),
                 );
-                let dot = if active { theme::ACCENT } else { theme::TEXT_DIM };
+                let dot = if active { theme::accent() } else { theme::text_dim() };
                 for dx in [-2.6f32, 2.6] {
                     for dy in [-2.6f32, 2.6] {
                         painter.circle_filled(grip.center() + egui::vec2(dx, dy), 1.15, dot);
@@ -822,20 +822,20 @@ pub fn paint(
                     let galley = painter.layout_no_wrap(
                         format!("{rows} x {columns}"),
                         egui::FontId::monospace(10.0),
-                        theme::TEXT,
+                        theme::text(),
                     );
                     let at = egui::pos2(
                         (grip.left() - galley.size().x - 8.0).max(full.left() + 1.0),
                         grip.center().y - galley.size().y * 0.5,
                     );
                     let box_rect = Rect::from_min_size(at, galley.size()).expand(4.0);
-                    painter.rect_filled(box_rect, Rounding::same(2.0), theme::BG_CARD);
+                    painter.rect_filled(box_rect, Rounding::same(2.0), theme::bg_card());
                     painter.rect_stroke(
                         box_rect,
                         Rounding::same(2.0),
-                        Stroke::new(1.0, theme::LINE_SOFT),
+                        Stroke::new(1.0, theme::line_soft()),
                     );
-                    painter.galley(at, galley, theme::TEXT);
+                    painter.galley(at, galley, theme::text());
                 }
             }
         }
@@ -905,10 +905,10 @@ mod tests {
         egui::FontId,
     ) {
         (
-            egui::FontId::monospace(theme::MONO_SIZE),
-            theme::bold(theme::MONO_SIZE),
-            theme::italic(theme::MONO_SIZE),
-            egui::FontId::monospace(theme::MONO_SIZE - 1.0),
+            egui::FontId::monospace(theme::mono_size()),
+            theme::bold(theme::mono_size()),
+            theme::italic(theme::mono_size()),
+            egui::FontId::monospace(theme::mono_size() - 1.0),
         )
     }
 
@@ -930,7 +930,7 @@ mod tests {
             "~~gone~~ and *ital*",
             "a | b",
         ] {
-            let (job, map) = ui_editor::cell_job(text, &faces, theme::TEXT, false, 400.0);
+            let (job, map) = ui_editor::cell_job(text, &faces, theme::text(), false, 400.0);
             assert_eq!(job.text, text, "every char of {text:?} is laid out");
             assert_eq!(map, (0..text.chars().count()).collect::<Vec<_>>());
         }
@@ -948,7 +948,7 @@ mod tests {
         let (job, _) = ui_editor::cell_job(
             "**b** *i* ~~s~~ ==m== `c`",
             &faces,
-            theme::TEXT,
+            theme::text(),
             false,
             400.0,
         );
@@ -993,13 +993,13 @@ mod tests {
             "**bold**",
             "*italic*",
         ] {
-            let (job, map) = ui_editor::cell_job(cell, &faces, theme::TEXT, false, 400.0);
+            let (job, map) = ui_editor::cell_job(cell, &faces, theme::text(), false, 400.0);
             assert_eq!(job.text, cell, "every char of {cell:?} is laid out");
             assert_eq!(map.len(), cell.chars().count(), "{cell:?}");
             assert!(
                 job.sections.iter().any(|section| {
                     section.format.color != egui::Color32::TRANSPARENT
-                        && section.format.font_id.size >= theme::MONO_SIZE - 1.0
+                        && section.format.font_id.size >= theme::mono_size() - 1.0
                 }),
                 "{cell:?} draws visible words"
             );
@@ -1015,7 +1015,7 @@ mod tests {
             italic: &italic_font,
             code: &code,
         };
-        let (job, map) = ui_editor::cell_job("**b** *i*", &faces, theme::TEXT, true, 400.0);
+        let (job, map) = ui_editor::cell_job("**b** *i*", &faces, theme::text(), true, 400.0);
         assert_eq!(job.text, "**b** *i*", "the raw marks are drawn");
         assert_eq!(map, vec![0, 1, 2, 3, 4, 5, 6, 7, 8]);
         let format = |text: &str| {
@@ -1025,7 +1025,7 @@ mod tests {
                 .map(|section| section.format.clone())
                 .unwrap_or_else(|| panic!("no run {text:?} in {:?}", job.text))
         };
-        assert_eq!(format("**").color, theme::GUTTER, "marks are dimmed");
+        assert_eq!(format("**").color, theme::gutter(), "marks are dimmed");
         assert_eq!(format("b").font_id, bold_font, "bold stays bold");
         assert_eq!(format("i").font_id, italic_font, "italic stays italic");
     }
@@ -1142,7 +1142,7 @@ mod tests {
         // A link keeps all of its source chars too, so the url no longer
         // shifts the caret in the cell.
         let text = "a [link](https://x) b";
-        let (job, map) = ui_editor::cell_job(text, &faces, theme::TEXT, false, 400.0);
+        let (job, map) = ui_editor::cell_job(text, &faces, theme::text(), false, 400.0);
         assert_eq!(job.text, text);
         for at in 0..text.chars().count() {
             assert_eq!(plain_index(&map, at), at, "source char {at}");

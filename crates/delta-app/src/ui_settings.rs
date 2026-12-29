@@ -23,6 +23,14 @@ fn default_true() -> bool {
     true
 }
 
+fn default_editor_font() -> f32 {
+    13.0
+}
+
+fn default_ui_scale() -> f32 {
+    1.0
+}
+
 /// Preferences that belong to the app rather than to one vault.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AppSettings {
@@ -38,9 +46,18 @@ pub struct AppSettings {
     /// Draw note names next to nodes.
     #[serde(default = "default_true")]
     pub graph_labels: bool,
-    /// Open the assistant panel when the app starts.
+    /// Note text size in points.
+    #[serde(default = "default_editor_font")]
+    pub editor_font_size: f32,
+    /// Scale of the whole desktop interface (1.0 = 100%).
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: f32,
+    /// Draw line numbers in the editor gutter.
     #[serde(default = "default_true")]
-    pub assistant_open: bool,
+    pub line_numbers: bool,
+    /// Color theme: Zed by default, or Tokyo Night / Ayu Dark.
+    #[serde(default)]
+    pub theme: theme::ThemeId,
 }
 
 impl Default for AppSettings {
@@ -50,7 +67,10 @@ impl Default for AppSettings {
             graph_max_nodes: default_graph_nodes(),
             graph_show_orphans: true,
             graph_labels: true,
-            assistant_open: true,
+            editor_font_size: default_editor_font(),
+            ui_scale: default_ui_scale(),
+            line_numbers: true,
+            theme: theme::ThemeId::Zed,
         }
     }
 }
@@ -58,6 +78,7 @@ impl Default for AppSettings {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Section {
     Vault,
+    Appearance,
     Editor,
     Assistant,
     Sync,
@@ -69,6 +90,7 @@ impl Section {
     fn label(self) -> &'static str {
         match self {
             Section::Vault => "vault",
+            Section::Appearance => "appearance",
             Section::Editor => "editor & files",
             Section::Assistant => "assistant",
             Section::Sync => "github sync",
@@ -80,7 +102,8 @@ impl Section {
     fn hint(self) -> &'static str {
         match self {
             Section::Vault => "folder, recents, contents",
-            Section::Editor => "saving and panels",
+            Section::Appearance => "theme and colors",
+            Section::Editor => "text, saving, panels",
             Section::Assistant => "model, sampling, context",
             Section::Sync => "repository and token",
             Section::Graph => "nodes, links, labels",
@@ -89,8 +112,9 @@ impl Section {
     }
 }
 
-const SECTIONS: [Section; 6] = [
+const SECTIONS: [Section; 7] = [
     Section::Vault,
+    Section::Appearance,
     Section::Editor,
     Section::Assistant,
     Section::Sync,
@@ -161,12 +185,17 @@ pub fn page(app: &mut VaultApp, ui: &mut egui::Ui) {
     if app.settings.prefs != before {
         app.settings.save();
         app.docs.autosave_ms = app.settings.prefs.autosave_ms;
+        if theme::current() != app.settings.prefs.theme {
+            theme::set_theme(app.settings.prefs.theme);
+            theme::refresh_style(ui.ctx());
+        }
     }
 }
 
 fn body(app: &mut VaultApp, ui: &mut egui::Ui) {
     match app.settings.section {
         Section::Vault => vault(app, ui),
+        Section::Appearance => appearance(app, ui),
         Section::Editor => editor(app, ui),
         Section::Assistant => assistant(app, ui),
         Section::Sync => sync(app, ui),
@@ -190,25 +219,18 @@ fn page_stacked(app: &mut VaultApp, ui: &mut egui::Ui) {
                 for section in sections(app) {
                     let selected = app.settings.section == section;
                     let label = RichText::new(section.label()).size(12.0).color(if selected {
-                        theme::TEXT
+                        theme::text()
                     } else {
-                        theme::TEXT_DIM
+                        theme::text_dim()
                     });
                     let button = egui::Button::new(label)
                         .fill(if selected {
-                            theme::BG_ACTIVE
+                            theme::bg_selected()
                         } else {
-                            theme::BG_CARD
+                            theme::bg_control()
                         })
-                        .stroke(egui::Stroke::new(
-                            1.0,
-                            if selected {
-                                theme::ACCENT
-                            } else {
-                                theme::LINE_SOFT
-                            },
-                        ))
-                        .rounding(egui::Rounding::ZERO);
+                        .stroke(egui::Stroke::NONE)
+                        .rounding(theme::radius_control());
                     if ui
                         .add(button.min_size(egui::vec2(0.0, 42.0)))
                         .clicked()
@@ -262,7 +284,7 @@ fn page_wide(app: &mut VaultApp, ui: &mut egui::Ui) {
             egui::Sense::hover(),
         );
         ui.painter()
-            .rect_filled(line, egui::Rounding::ZERO, theme::LINE_SOFT);
+            .rect_filled(line, egui::Rounding::ZERO, theme::line_soft());
         ui.add_space(14.0);
 
         ui.vertical(|ui| {
@@ -285,18 +307,18 @@ fn nav_row(app: &mut VaultApp, ui: &mut egui::Ui, section: Section) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::click());
     if selected {
         ui.painter()
-            .rect_filled(rect, egui::Rounding::ZERO, theme::BG_CARD);
+            .rect_filled(rect, theme::radius_surface(), theme::bg_selected());
         ui.painter().rect_filled(
             egui::Rect::from_min_max(
                 egui::pos2(rect.left(), rect.top() + 4.0),
                 egui::pos2(rect.left() + 2.0, rect.bottom() - 4.0),
             ),
             egui::Rounding::ZERO,
-            theme::ACCENT,
+            theme::accent(),
         );
     } else if response.hovered() {
         ui.painter()
-            .rect_filled(rect, egui::Rounding::ZERO, theme::BG_PANEL);
+            .rect_filled(rect, theme::radius_surface(), theme::bg_hover());
     }
     let painter = ui.painter();
     painter.text(
@@ -305,9 +327,9 @@ fn nav_row(app: &mut VaultApp, ui: &mut egui::Ui, section: Section) {
         section.label(),
         egui::FontId::proportional(11.5),
         if selected {
-            theme::TEXT
+            theme::text()
         } else {
-            theme::TEXT_DIM
+            theme::text_dim()
         },
     );
     painter.text(
@@ -315,7 +337,7 @@ fn nav_row(app: &mut VaultApp, ui: &mut egui::Ui, section: Section) {
         egui::Align2::LEFT_CENTER,
         section.hint(),
         egui::FontId::proportional(9.0),
-        theme::TEXT_FAINT,
+        theme::text_faint(),
     );
     if response.clicked() {
         app.settings.section = section;
@@ -325,14 +347,14 @@ fn nav_row(app: &mut VaultApp, ui: &mut egui::Ui, section: Section) {
 fn heading(ui: &mut egui::Ui, title: &str, description: &str) {
     ui_kit::title(ui, title, 15.0);
     ui.add_space(1.0);
-    ui.label(RichText::new(description).size(10.5).color(theme::TEXT_DIM));
+    ui.label(RichText::new(description).size(10.5).color(theme::text_dim()));
     ui.add_space(8.0);
     ui_kit::hairline(ui);
     ui.add_space(10.0);
 }
 
 fn note(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(9.5).color(theme::TEXT_FAINT));
+    ui.label(RichText::new(text).size(9.5).color(theme::text_faint()));
 }
 
 fn vault(app: &mut VaultApp, ui: &mut egui::Ui) {
@@ -365,10 +387,9 @@ fn vault(app: &mut VaultApp, ui: &mut egui::Ui) {
         .map(|entry| entry.count)
         .unwrap_or(0);
 
+    // Flat vault facts: whitespace, no box inside the page.
     egui::Frame::none()
-        .fill(theme::BG_PANEL)
-        .stroke(egui::Stroke::new(1.0, theme::LINE_SOFT))
-        .inner_margin(egui::Margin::symmetric(12.0, 10.0))
+        .inner_margin(egui::Margin::symmetric(0.0, 4.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             egui::Grid::new("settings-vault")
@@ -376,28 +397,28 @@ fn vault(app: &mut VaultApp, ui: &mut egui::Ui) {
                 .spacing([16.0, 5.0])
                 .show(ui, |ui| {
                     ui_kit::meta(ui, "name");
-                    ui.label(RichText::new(vault.name()).size(11.5).color(theme::TEXT));
+                    ui.label(RichText::new(vault.name()).size(11.5).color(theme::text()));
                     ui.end_row();
                     ui_kit::meta(ui, "folder");
                     ui.label(
                         RichText::new(vault.root().display().to_string())
                             .size(10.0)
                             .monospace()
-                            .color(theme::TEXT_DIM),
+                            .color(theme::text_dim()),
                     );
                     ui.end_row();
                     ui_kit::meta(ui, "notes");
                     ui.label(
                         RichText::new(notes.to_string())
                             .size(10.5)
-                            .color(theme::TEXT_DIM),
+                            .color(theme::text_dim()),
                     );
                     ui.end_row();
                     ui_kit::meta(ui, "journal days");
                     ui.label(
                         RichText::new(journals.to_string())
                             .size(10.5)
-                            .color(theme::TEXT_DIM),
+                            .color(theme::text_dim()),
                     );
                     ui.end_row();
                 });
@@ -425,16 +446,13 @@ fn vault(app: &mut VaultApp, ui: &mut egui::Ui) {
                     app.open_vault(path);
                 }
             }
-            if ui.button("use ./vault").clicked() {
-                app.open_vault(crate::app::default_vault_path());
-            }
-            if ui.button("browse…").clicked() {
+            if ui.button("all vaults…").clicked() {
                 app.show_vault_panel = true;
             }
         });
         if let Some(err) = &app.startup_error {
             ui.add_space(4.0);
-            ui.label(RichText::new(err).size(10.0).color(theme::DANGER));
+            ui.label(RichText::new(err).size(10.0).color(theme::danger()));
         }
 
         if !app.recents.is_empty() {
@@ -446,7 +464,7 @@ fn vault(app: &mut VaultApp, ui: &mut egui::Ui) {
                         false,
                         RichText::new(path.display().to_string())
                             .size(10.5)
-                            .color(theme::TEXT_DIM),
+                            .color(theme::text_dim()),
                     )
                     .clicked()
                 {
@@ -469,13 +487,192 @@ fn vault(app: &mut VaultApp, ui: &mut egui::Ui) {
     });
 }
 
+fn appearance(app: &mut VaultApp, ui: &mut egui::Ui) {
+    heading(
+        ui,
+        "Appearance",
+        "Pick a color theme. It applies at once to the whole app.",
+    );
+
+    ui_kit::group(ui, "theme", true, |ui| {
+        for id in theme::ThemeId::ALL {
+            let selected = app.settings.prefs.theme == id;
+            let (rect, response) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), 62.0),
+                egui::Sense::click(),
+            );
+            let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+            if response.clicked() {
+                app.settings.prefs.theme = id;
+            }
+            let hovered = response.hovered();
+
+            let painter = ui.painter();
+            let fill = if selected {
+                theme::bg_selected()
+            } else if hovered {
+                theme::bg_hover()
+            } else {
+                theme::bg_control()
+            };
+            painter.rect_filled(rect, theme::radius_card(), fill);
+
+            // A small preview in the theme's own inks: canvas, card, text
+            // lines, accent and success dot.
+            let preview = theme::palette_of(id);
+            let swatch = egui::Rect::from_min_size(
+                rect.min + egui::vec2(12.0, 14.0),
+                egui::vec2(48.0, 34.0),
+            );
+            painter.rect_filled(swatch, theme::radius_control(), preview.bg_app);
+            let card = egui::Rect::from_min_size(
+                swatch.min + egui::vec2(7.0, 6.0),
+                egui::vec2(34.0, 22.0),
+            );
+            painter.rect_filled(card, egui::Rounding::same(3.0), preview.bg_card);
+            painter.rect_filled(
+                egui::Rect::from_min_size(card.min + egui::vec2(5.0, 5.0), egui::vec2(18.0, 2.0)),
+                egui::Rounding::same(1.0),
+                preview.text,
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_size(card.min + egui::vec2(5.0, 10.0), egui::vec2(11.0, 2.0)),
+                egui::Rounding::same(1.0),
+                preview.text_dim,
+            );
+            painter.circle_filled(card.min + egui::vec2(9.0, 16.0), 2.5, preview.accent);
+            painter.circle_filled(card.min + egui::vec2(17.0, 16.0), 2.5, preview.ok);
+
+            let text_left = rect.left() + 70.0;
+            painter.text(
+                egui::pos2(text_left, rect.top() + 20.0),
+                egui::Align2::LEFT_CENTER,
+                id.label(),
+                egui::FontId::proportional(13.5),
+                theme::text(),
+            );
+            painter.text(
+                egui::pos2(text_left, rect.top() + 40.0),
+                egui::Align2::LEFT_CENTER,
+                id.hint(),
+                egui::FontId::proportional(10.0),
+                theme::text_faint(),
+            );
+
+            let right = egui::pos2(rect.right() - 16.0, rect.center().y);
+            if selected {
+                painter.circle_filled(right, 4.5, theme::accent());
+                painter.text(
+                    egui::pos2(right.x - 12.0, right.y),
+                    egui::Align2::RIGHT_CENTER,
+                    "selected",
+                    egui::FontId::proportional(10.5),
+                    theme::accent_text(),
+                );
+            }
+        }
+        note(
+            ui,
+            "The theme changes text, surfaces, buttons and status inks across every page.",
+        );
+    });
+}
+
 fn editor(app: &mut VaultApp, ui: &mut egui::Ui) {
     heading(
         ui,
         "Editor & files",
-        "How quickly work is written to disk, and which panels are open.",
+        "Text size, saving, panels and the scale of the window.",
     );
 
+    ui_kit::group(ui, "text", true, |ui| {
+        let mut size = app.settings.prefs.editor_font_size;
+        ui_kit::slider_row(ui, "editor font size", &format!("{size:.1} pt"), |ui| {
+            ui.add(
+                egui::Slider::new(&mut size, 10.0..=24.0)
+                    .step_by(0.5)
+                    .show_value(false),
+            );
+        });
+        if (size - app.settings.prefs.editor_font_size).abs() > f32::EPSILON {
+            app.settings.prefs.editor_font_size = size;
+            theme::set_mono_size(size);
+        }
+        note(
+            ui,
+            "Size of note text and the journal. Ctrl = makes it larger, Ctrl - makes it smaller, Ctrl 0 resets it to 13 pt.",
+        );
+        ui.add_space(6.0);
+
+        // A live sample, drawn in the size the editor will use.
+        let base = theme::mono_size();
+        // Sample text sits on the page, no box around it.
+        egui::Frame::none()
+            .inner_margin(egui::Margin::symmetric(2.0, 4.0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new("# Heading")
+                        .font(theme::bold(base + 5.0))
+                        .color(theme::text()),
+                );
+                ui.label(
+                    RichText::new("The quick brown fox jumps over the lazy dog. 0123456789")
+                        .font(egui::FontId::monospace(base))
+                        .color(theme::text_dim()),
+                );
+            });
+
+        ui.add_space(6.0);
+        ui.checkbox(
+            &mut app.settings.prefs.line_numbers,
+            RichText::new("show line numbers").size(10.5),
+        );
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui.button("reset to 13 pt").clicked() {
+                app.settings.prefs.editor_font_size = default_editor_font();
+                theme::set_mono_size(default_editor_font());
+            }
+            if ui.button("reset text options").clicked() {
+                app.settings.prefs.line_numbers = true;
+                app.settings.prefs.editor_font_size = default_editor_font();
+                theme::set_mono_size(default_editor_font());
+            }
+        });
+    });
+
+    if !app.mobile_layout {
+        ui.add_space(6.0);
+        ui_kit::group(ui, "interface", true, |ui| {
+            let mut scale = app.settings.prefs.ui_scale;
+            ui_kit::slider_row(
+                ui,
+                "interface scale",
+                &format!("{:.0}%", scale * 100.0),
+                |ui| {
+                    ui.add(
+                        egui::Slider::new(&mut scale, 0.8..=1.5)
+                            .step_by(0.05)
+                            .show_value(false),
+                    );
+                },
+            );
+            if (scale - app.settings.prefs.ui_scale).abs() > f32::EPSILON {
+                app.settings.prefs.ui_scale = scale;
+            }
+            note(
+                ui,
+                "Scales the whole window: sidebar, icons, menus and text. Useful on a large or high-resolution screen.",
+            );
+            ui.add_space(4.0);
+            if ui.button("reset scale to 100%").clicked() {
+                app.settings.prefs.ui_scale = default_ui_scale();
+            }
+        });
+    }
+
+    ui.add_space(6.0);
     ui_kit::group(ui, "saving", true, |ui| {
         let delay = app.settings.prefs.autosave_ms;
         ui_kit::slider_row(ui, "autosave delay", &format!("{delay} ms"), |ui| {
@@ -493,19 +690,9 @@ fn editor(app: &mut VaultApp, ui: &mut egui::Ui) {
 
     ui.add_space(6.0);
     ui_kit::group(ui, "panels", true, |ui| {
-        let mut open = app.settings.prefs.assistant_open;
-        if ui
-            .checkbox(
-                &mut open,
-                RichText::new("open the assistant on launch").size(10.5),
-            )
-            .changed()
-        {
-            app.settings.prefs.assistant_open = open;
-        }
         note(
             ui,
-            "The assistant panel itself toggles from the chat icon in the top bar.",
+            "The assistant is closed at launch. Open it from the chat icon in the top bar whenever you want it.",
         );
 
         ui.add_space(8.0);
@@ -649,15 +836,18 @@ fn about(app: &mut VaultApp, ui: &mut egui::Ui) {
                     ("Ctrl 1", "vault view"),
                     ("Ctrl 2", "calendar view"),
                     ("Ctrl ,", "this settings page"),
+                    ("Ctrl =", "larger editor text"),
+                    ("Ctrl -", "smaller editor text"),
+                    ("Ctrl 0", "reset editor text to 13 pt"),
                     ("Enter", "send a chat message (Shift Enter: newline)"),
                 ] {
                     ui.label(
                         RichText::new(keys)
                             .size(10.0)
                             .monospace()
-                            .color(theme::TEXT_DIM),
+                            .color(theme::text_dim()),
                     );
-                    ui.label(RichText::new(action).size(10.0).color(theme::TEXT_FAINT));
+                    ui.label(RichText::new(action).size(10.0).color(theme::text_faint()));
                     ui.end_row();
                 }
             });
@@ -679,7 +869,7 @@ fn about(app: &mut VaultApp, ui: &mut egui::Ui) {
                     )
                     .size(9.5)
                     .monospace()
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::text_faint()),
                 );
                 ui.end_row();
                 ui_kit::meta(ui, "settings");
@@ -687,7 +877,7 @@ fn about(app: &mut VaultApp, ui: &mut egui::Ui) {
                     RichText::new(path().display().to_string())
                         .size(9.5)
                         .monospace()
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
                 ui.end_row();
                 ui_kit::meta(ui, "github token");
@@ -695,7 +885,7 @@ fn about(app: &mut VaultApp, ui: &mut egui::Ui) {
                     RichText::new("~/.config/delta/github.json (owner-only)")
                         .size(9.5)
                         .monospace()
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
                 ui.end_row();
                 ui_kit::meta(ui, "version");
@@ -703,9 +893,36 @@ fn about(app: &mut VaultApp, ui: &mut egui::Ui) {
                     RichText::new(env!("CARGO_PKG_VERSION"))
                         .size(9.5)
                         .monospace()
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
                 ui.end_row();
             });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_prefs_have_defaults_for_old_settings_files() {
+        let prefs: AppSettings = serde_json::from_str(r#"{"autosave_ms":600}"#).unwrap();
+        assert_eq!(prefs.editor_font_size, 13.0);
+        assert_eq!(prefs.ui_scale, 1.0);
+        assert!(prefs.line_numbers, "line numbers are on by default");
+        assert_eq!(prefs.theme, theme::ThemeId::Zed, "Zed is the default theme");
+    }
+
+    #[test]
+    fn editor_prefs_round_trip() {
+        let prefs = AppSettings {
+            editor_font_size: 17.5,
+            ui_scale: 1.15,
+            line_numbers: false,
+            theme: theme::ThemeId::TokyoNight,
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&prefs).unwrap();
+        assert_eq!(serde_json::from_str::<AppSettings>(&text).unwrap(), prefs);
+    }
 }

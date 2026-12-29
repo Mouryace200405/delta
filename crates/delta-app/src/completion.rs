@@ -352,10 +352,12 @@ pub fn paint(ui: &mut egui::Ui, editor: egui::Id, buf: &mut String, root: &Path,
         .order(Order::Foreground)
         .fixed_pos(pos)
         .show(ui.ctx(), |ui| {
+            // Floating picker: shared elevation, hairline and floating radius.
             egui::Frame::none()
-                .fill(theme::BG_CARD)
-                .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-                .rounding(Rounding::same(3.0))
+                .fill(theme::bg_elevated())
+                .stroke(Stroke::new(1.0, theme::line_soft()))
+                .rounding(theme::radius_floating())
+                .shadow(theme::floating_shadow())
                 .inner_margin(egui::Margin::same(4.0))
                 .show(ui, |ui| {
                     ui.set_width(width);
@@ -368,7 +370,7 @@ pub fn paint(ui: &mut egui::Ui, editor: egui::Id, buf: &mut String, root: &Path,
                             ui.painter().rect_filled(
                                 rect,
                                 Rounding::same(2.0),
-                                theme::SELECTION,
+                                theme::selection(),
                             );
                         }
                         let label = match popup.token.kind {
@@ -380,7 +382,7 @@ pub fn paint(ui: &mut egui::Ui, editor: egui::Id, buf: &mut String, root: &Path,
                             egui::Align2::LEFT_CENTER,
                             label,
                             egui::FontId::monospace(12.0),
-                            if hot { theme::TEXT } else { theme::TEXT_DIM },
+                            if hot { theme::text() } else { theme::text_dim() },
                         );
                         if response.clicked() {
                             picked = Some(name.clone());

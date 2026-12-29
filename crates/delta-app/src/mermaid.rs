@@ -108,27 +108,27 @@ pub fn paint(painter: &egui::Painter, rect: Rect, source: &str) -> bool {
         if start.distance(end) < 2.0 {
             continue;
         }
-        let stroke = Stroke::new((1.1 * scale).max(0.9), theme::TEXT_FAINT);
+        let stroke = Stroke::new((1.1 * scale).max(0.9), theme::text_faint());
         if edge.dashed {
             painter.add(egui::Shape::dashed_line(&[start, end], stroke, 4.0, 3.0));
         } else {
             painter.line_segment([start, end], stroke);
         }
-        arrow_head(painter, start, end, theme::TEXT_FAINT, scale);
+        arrow_head(painter, start, end, theme::text_faint(), scale);
         if let Some(label) = &edge.label {
             let middle = Pos2::new((start.x + end.x) / 2.0, (start.y + end.y) / 2.0);
             let galley = painter.layout_no_wrap(
                 label.clone(),
                 FontId::proportional((EDGE_LABEL_SIZE * scale).max(6.0)),
-                theme::TEXT_DIM,
+                theme::text_dim(),
             );
             let box_rect =
                 Rect::from_center_size(middle, galley.size() + Vec2::new(8.0, 3.0));
-            painter.rect_filled(box_rect, Rounding::same(2.0), theme::BG_APP);
+            painter.rect_filled(box_rect, Rounding::same(2.0), theme::bg_app());
             painter.galley(
                 box_rect.center() - galley.size() / 2.0,
                 galley,
-                theme::TEXT_DIM,
+                theme::text_dim(),
             );
         }
     }
@@ -140,15 +140,15 @@ pub fn paint(painter: &egui::Painter, rect: Rect, source: &str) -> bool {
             Kind::Rounded => Rounding::same(placed.height() / 2.0),
             Kind::Box => Rounding::same(3.0),
         };
-        painter.rect_filled(placed, rounding, theme::BG_CARD);
-        painter.rect_stroke(placed, rounding, Stroke::new(1.0, theme::LINE_SOFT));
+        painter.rect_filled(placed, rounding, theme::bg_card());
+        painter.rect_stroke(placed, rounding, Stroke::new(1.0, theme::line_soft()));
         let galley = painter.layout_no_wrap(
             node.label.clone(),
             FontId::proportional((LABEL_SIZE * scale).max(5.0)),
-            theme::TEXT,
+            theme::text(),
         );
         let offset = (placed.size() - galley.size()) / 2.0;
-        painter.galley(placed.min + offset, galley, theme::TEXT);
+        painter.galley(placed.min + offset, galley, theme::text());
     }
 
     true

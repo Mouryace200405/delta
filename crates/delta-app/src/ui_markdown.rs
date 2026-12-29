@@ -53,7 +53,7 @@ pub fn show(ui: &mut egui::Ui, text: &str, base: Option<&Path>) {
                         RichText::new(label)
                             .size(10.5)
                             .italics()
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::text_faint()),
                     )
                     .wrap(),
                 );
@@ -116,7 +116,7 @@ pub fn show(ui: &mut egui::Ui, text: &str, base: Option<&Path>) {
             paragraph.push(next);
             index += 1;
         }
-        inline(ui, &paragraph.join(" "), InlineStyle::body(theme::TEXT));
+        inline(ui, &paragraph.join(" "), InlineStyle::body(theme::text()));
         ui.add_space(6.0);
     }
 }
@@ -130,7 +130,7 @@ fn heading_block(ui: &mut egui::Ui, level: usize, text: &str) {
     };
     let style = InlineStyle {
         heading: true,
-        ..InlineStyle::body(theme::TEXT)
+        ..InlineStyle::body(theme::text())
     }
     .size(size);
     ui.add_space(if level <= 2 { 4.0 } else { 2.0 });
@@ -145,8 +145,10 @@ fn rule(ui: &mut egui::Ui) {
 }
 
 fn quote_block(ui: &mut egui::Ui, text: &str) {
+    // Quotes use a neutral ink step; accent is never decoration.
     let frame = egui::Frame::none()
-        .fill(theme::tint(theme::ACCENT, 12))
+        .fill(theme::bg_card())
+        .rounding(theme::radius_control())
         .inner_margin(egui::Margin {
             left: 11.0,
             right: 8.0,
@@ -159,25 +161,25 @@ fn quote_block(ui: &mut egui::Ui, text: &str) {
                 ui,
                 text,
                 InlineStyle {
-                    color: theme::TEXT_DIM,
-                    ..InlineStyle::body(theme::TEXT)
+                    color: theme::text_dim(),
+                    ..InlineStyle::body(theme::text())
                 },
             );
         });
     let rect = frame.response.rect;
     ui.painter().rect_filled(
         egui::Rect::from_min_size(rect.min, Vec2::new(2.0, rect.height())),
-        Rounding::ZERO,
-        theme::ACCENT,
+        theme::radius_chip(),
+        theme::line_strong(),
     );
 }
 
 fn code_block(ui: &mut egui::Ui, code: &str, language: &str, counter: usize) {
     egui::Frame::none()
-        .fill(theme::BG_APP)
-        .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-        .rounding(Rounding::same(3.0))
-        .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+        .fill(theme::bg_card())
+        .stroke(Stroke::NONE)
+        .rounding(theme::radius_card())
+        .inner_margin(egui::Margin::symmetric(10.0, 8.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -186,7 +188,7 @@ fn code_block(ui: &mut egui::Ui, code: &str, language: &str, counter: usize) {
                         RichText::new(language)
                             .size(9.0)
                             .monospace()
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::text_faint()),
                     );
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -204,7 +206,7 @@ fn code_block(ui: &mut egui::Ui, code: &str, language: &str, counter: usize) {
                                 RichText::new(label)
                                     .size(9.0)
                                     .monospace()
-                                    .color(theme::TEXT_FAINT),
+                                    .color(theme::text_faint()),
                             )
                             .frame(false),
                         )
@@ -225,7 +227,7 @@ fn code_block(ui: &mut egui::Ui, code: &str, language: &str, counter: usize) {
                             RichText::new(code)
                                 .size(10.5)
                                 .monospace()
-                                .color(theme::TEXT_DIM),
+                                .color(theme::text_dim()),
                         )
                         .wrap_mode(TextWrapMode::Extend),
                     );
@@ -246,10 +248,10 @@ fn fence_block(ui: &mut egui::Ui, code: &str, language: &str, counter: usize) {
     let mut show_source: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
 
     egui::Frame::none()
-        .fill(theme::BG_APP)
-        .stroke(Stroke::new(1.0, theme::LINE_SOFT))
-        .rounding(Rounding::same(3.0))
-        .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+        .fill(theme::bg_card())
+        .stroke(Stroke::NONE)
+        .rounding(theme::radius_card())
+        .inner_margin(egui::Margin::symmetric(10.0, 8.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -257,7 +259,7 @@ fn fence_block(ui: &mut egui::Ui, code: &str, language: &str, counter: usize) {
                     RichText::new(language)
                         .size(9.0)
                         .monospace()
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let label = if show_source { "preview" } else { "code" };
@@ -267,7 +269,7 @@ fn fence_block(ui: &mut egui::Ui, code: &str, language: &str, counter: usize) {
                                 RichText::new(label)
                                     .size(9.0)
                                     .monospace()
-                                    .color(theme::TEXT_FAINT),
+                                    .color(theme::text_faint()),
                             )
                             .frame(false),
                         )
@@ -298,7 +300,7 @@ fn fence_block(ui: &mut egui::Ui, code: &str, language: &str, counter: usize) {
                                 RichText::new(code)
                                     .size(10.5)
                                     .monospace()
-                                    .color(theme::TEXT_DIM),
+                                    .color(theme::text_dim()),
                             )
                             .wrap_mode(TextWrapMode::Extend),
                         );
@@ -463,12 +465,12 @@ fn table_block(ui: &mut egui::Ui, rows: &[Vec<String>], _counter: usize) {
                                 cell,
                                 InlineStyle {
                                     heading: true,
-                                    ..InlineStyle::body(theme::TEXT)
+                                    ..InlineStyle::body(theme::text())
                                 }
                                 .size(11.0),
                             );
                         } else {
-                            inline(ui, cell, InlineStyle::body(theme::TEXT));
+                            inline(ui, cell, InlineStyle::body(theme::text()));
                         }
                     },
                 );
@@ -493,7 +495,7 @@ fn list_row(ui: &mut egui::Ui, indent: usize, item: ListItem<'_>, _counter: usiz
                 ui.painter().circle_filled(
                     egui::pos2(rect.center().x, rect.center().y + 1.0),
                     2.0,
-                    theme::TEXT_DIM,
+                    theme::text_dim(),
                 );
                 ui.add_space(4.0);
                 let width = ui.available_width();
@@ -502,7 +504,7 @@ fn list_row(ui: &mut egui::Ui, indent: usize, item: ListItem<'_>, _counter: usiz
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(width);
-                        inline(ui, text, InlineStyle::body(theme::TEXT));
+                        inline(ui, text, InlineStyle::body(theme::text()));
                     },
                 );
             }
@@ -513,7 +515,7 @@ fn list_row(ui: &mut egui::Ui, indent: usize, item: ListItem<'_>, _counter: usiz
                     egui::Align2::RIGHT_CENTER,
                     format!("{number}."),
                     FontId::monospace(10.5),
-                    theme::TEXT_DIM,
+                    theme::text_dim(),
                 );
                 ui.add_space(4.0);
                 let width = ui.available_width();
@@ -522,7 +524,7 @@ fn list_row(ui: &mut egui::Ui, indent: usize, item: ListItem<'_>, _counter: usiz
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(width);
-                        inline(ui, text, InlineStyle::body(theme::TEXT));
+                        inline(ui, text, InlineStyle::body(theme::text()));
                     },
                 );
             }
@@ -532,20 +534,23 @@ fn list_row(ui: &mut egui::Ui, indent: usize, item: ListItem<'_>, _counter: usiz
                     egui::pos2(rect.center().x - 1.0, rect.center().y),
                     Vec2::new(10.0, 10.0),
                 );
-                let color = if done {
-                    theme::ACCENT
+                // Checked box is the one accent fill; unchecked is a quiet field.
+                let (fill, stroke, tick_color) = if done {
+                    (theme::accent(), Stroke::NONE, theme::on_brand())
                 } else {
-                    theme::TEXT_DIM
+                    (theme::bg_field(), Stroke::new(1.0, theme::line()), theme::text_dim())
                 };
                 ui.painter()
-                    .rect_filled(box_rect, Rounding::same(2.0), theme::BG_APP);
-                ui.painter().rect_stroke(
-                    box_rect,
-                    Rounding::same(2.0),
-                    Stroke::new(1.0, color),
-                );
+                    .rect_filled(box_rect, theme::radius_chip(), fill);
+                if !done {
+                    ui.painter().rect_stroke(
+                        box_rect,
+                        theme::radius_chip(),
+                        stroke,
+                    );
+                }
                 if done {
-                    let tick = Stroke::new(1.2, color);
+                    let tick = Stroke::new(1.2, tick_color);
                     ui.painter().line_segment(
                         [
                             egui::pos2(box_rect.left() + 2.0, box_rect.center().y),
@@ -565,12 +570,12 @@ fn list_row(ui: &mut egui::Ui, indent: usize, item: ListItem<'_>, _counter: usiz
                 let width = ui.available_width();
                 let style = InlineStyle {
                     color: if done {
-                        theme::TEXT_FAINT
+                        theme::text_faint()
                     } else {
-                        theme::TEXT
+                        theme::text()
                     },
                     strike: done,
-                    ..InlineStyle::body(theme::TEXT)
+                    ..InlineStyle::body(theme::text())
                 };
                 ui.allocate_ui_with_layout(
                     Vec2::new(width, 0.0),
@@ -635,15 +640,15 @@ fn inline(ui: &mut egui::Ui, text: &str, style: InlineStyle) {
                     let rich = RichText::new(text)
                         .monospace()
                         .size((style.size - 1.2).max(8.0))
-                        .color(theme::ACCENT_SOFT)
-                        .background_color(theme::BG_APP);
+                        .color(theme::accent_soft())
+                        .background_color(theme::bg_app());
                     ui.add(Label::new(rich).wrap());
                 }
                 Span::Link(label, url) => {
                     if is_web_url(&url) {
                         let rich = RichText::new(label)
                             .size(style.size)
-                            .color(theme::ACCENT)
+                            .color(theme::accent_text())
                             .underline();
                         ui.add(egui::Hyperlink::from_label_and_url(rich, url));
                     } else {

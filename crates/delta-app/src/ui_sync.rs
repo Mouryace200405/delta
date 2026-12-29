@@ -306,7 +306,7 @@ impl SyncState {
                         "Each vault is its own git repository. Notes, journals and calendar events are pushed as plain text; images, audio and other large files go through Git LFS (when git-lfs is installed).",
                     )
                     .size(10.5)
-                    .color(theme::TEXT_DIM),
+                    .color(theme::text_dim()),
                 );
         ui.add_space(8.0);
         ui_kit::hairline(ui);
@@ -326,19 +326,19 @@ impl SyncState {
                     ui.label(
                         RichText::new(format!("connected · {branch}"))
                             .size(10.0)
-                            .color(theme::OK),
+                            .color(theme::ok()),
                     );
                 } else if self.status.repo {
                     ui.label(
                         RichText::new("git repo, no remote")
                             .size(10.0)
-                            .color(theme::WARN),
+                            .color(theme::warn()),
                     );
                 } else {
                     ui.label(
                         RichText::new("not connected")
                             .size(10.0)
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::text_faint()),
                     );
                 }
                 ui.end_row();
@@ -349,9 +349,9 @@ impl SyncState {
                         RichText::new(remote.clone())
                             .size(10.0)
                             .monospace()
-                            .color(theme::TEXT_DIM),
+                            .color(theme::text_dim()),
                     ),
-                    None => ui.label(RichText::new("—").size(10.0).color(theme::TEXT_FAINT)),
+                    None => ui.label(RichText::new("—").size(10.0).color(theme::text_faint())),
                 };
                 ui.end_row();
 
@@ -372,7 +372,7 @@ impl SyncState {
                     RichText::new(extra)
                         .size(10.0)
                         .monospace()
-                        .color(theme::TEXT_DIM),
+                        .color(theme::text_dim()),
                 );
                 ui.end_row();
 
@@ -385,9 +385,9 @@ impl SyncState {
                     })
                     .size(10.0)
                     .color(if sync::lfs_available() {
-                        theme::TEXT_DIM
+                        theme::text_dim()
                     } else {
-                        theme::WARN
+                        theme::warn()
                     }),
                 );
                 ui.end_row();
@@ -396,9 +396,9 @@ impl SyncState {
         if let Some((text, ok)) = &self.notice {
             ui.add_space(6.0);
             ui.label(RichText::new(text).size(10.0).color(if *ok {
-                theme::OK
+                theme::ok()
             } else {
-                theme::DANGER
+                theme::danger()
             }));
         }
 
@@ -416,7 +416,7 @@ impl SyncState {
             ui.label(
                 RichText::new("owner/repo, or a full GitHub URL. Create the repo empty on GitHub.")
                     .size(9.5)
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::text_faint()),
             );
         }
         ui.add_space(3.0);
@@ -434,7 +434,7 @@ impl SyncState {
                         "A fine-grained token with Contents: read and write on that repository. Stored in ~/.config/delta/github.json with owner-only permissions — never inside the vault, and never in the git remote.",
                     )
                     .size(9.5)
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::text_faint()),
                 );
         ui.add_space(3.0);
         ui.add(
@@ -470,7 +470,7 @@ impl SyncState {
                     .add_enabled(
                         can_connect,
                         egui::Button::new(RichText::new("connect & push").size(11.0))
-                            .rounding(Rounding::ZERO),
+                            .rounding(theme::radius_sm()),
                     )
                     .clicked()
                 {
@@ -481,7 +481,7 @@ impl SyncState {
                     .add_enabled(
                         !self.busy,
                         egui::Button::new(RichText::new("sync now").size(11.0))
-                            .rounding(Rounding::ZERO),
+                            .rounding(theme::radius_sm()),
                     )
                     .clicked()
                 {
@@ -497,7 +497,7 @@ impl SyncState {
                     if ui
                         .add(
                             egui::Button::new(RichText::new("change remote").size(10.0))
-                                .rounding(Rounding::ZERO),
+                                .rounding(theme::radius_sm()),
                         )
                         .on_hover_text("connect this vault to the repository above instead")
                         .clicked()

@@ -20,8 +20,9 @@ pub fn time_picker(ui: &mut egui::Ui, minutes: &mut u32) -> egui::Response {
     let label = format!("{:02}:{:02}", *minutes / 60, *minutes % 60);
     let mut response = ui.add(
         Button::new(RichText::new(label).size(11.0).monospace())
-            .fill(theme::BG_PANEL)
-            .stroke(Stroke::new(1.0, theme::LINE_SOFT))
+            .fill(theme::bg_control())
+            .stroke(Stroke::NONE)
+            .rounding(theme::radius_control())
             .min_size(egui::vec2(58.0, 20.0)),
     );
     let popup_id = ui.make_persistent_id(("clock-picker", response.id));
@@ -149,13 +150,14 @@ fn month_picker(ui: &mut egui::Ui, date: &mut Option<NaiveDate>, allow_clear: bo
             RichText::new(label)
                 .size(11.0)
                 .color(if date.is_some() {
-                    theme::TEXT
+                    theme::text()
                 } else {
-                    theme::TEXT_FAINT
+                    theme::text_faint()
                 }),
         )
-        .fill(theme::BG_PANEL)
-        .stroke(Stroke::new(1.0, theme::LINE_SOFT))
+        .fill(theme::bg_control())
+        .stroke(Stroke::NONE)
+        .rounding(theme::radius_control())
         .min_size(egui::vec2(128.0, 20.0)),
     );
     let popup_id = ui.make_persistent_id(("calendar-picker", response.id));
@@ -216,7 +218,7 @@ fn month_picker(ui: &mut egui::Ui, date: &mut Option<NaiveDate>, allow_clear: bo
             ui.horizontal(|ui| {
                 for name in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
                     ui.add(
-                        Button::new(RichText::new(name).size(9.0).color(theme::TEXT_FAINT))
+                        Button::new(RichText::new(name).size(9.0).color(theme::text_faint()))
                             .frame(false)
                             .min_size(egui::vec2(CELL_WIDTH, 14.0)),
                     );
@@ -300,24 +302,25 @@ fn cell(
     width: f32,
 ) -> egui::Response {
     let color = if selected {
-        theme::BG_APP
+        theme::on_brand()
     } else if today {
-        theme::ACCENT
+        theme::accent_text()
     } else {
-        theme::TEXT_DIM
+        theme::text_dim()
     };
     let fill = if selected {
-        theme::ACCENT
+        theme::accent()
     } else if today {
-        theme::BG_ACTIVE
+        theme::bg_selected()
     } else {
-        theme::BG_PANEL
+        egui::Color32::TRANSPARENT
     };
     ui.add(
         Button::new(RichText::new(label).size(10.5).monospace().color(color))
             .min_size(egui::vec2(width, 20.0))
             .fill(fill)
-            .stroke(Stroke::new(1.0, theme::LINE_SOFT)),
+            .stroke(Stroke::NONE)
+            .rounding(theme::radius_chip()),
     )
 }
 

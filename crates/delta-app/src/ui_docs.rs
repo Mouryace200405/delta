@@ -336,7 +336,7 @@ impl DocsState {
         // it, so the tab strip would only cost a row of writing space.
         if !compact {
         egui::Frame::none()
-            .fill(theme::BG_PANEL)
+            .fill(theme::bg_panel())
             .inner_margin(egui::Margin {
                 left: 6.0,
                 right: 6.0,
@@ -350,16 +350,16 @@ impl DocsState {
                         // A phone shows one pane, so there is nothing to split.
                         if !compact {
                             let tint = if self.split {
-                                theme::ACCENT
+                                theme::accent()
                             } else {
-                                theme::TEXT_FAINT
+                                theme::text_faint()
                             };
                             if ui_kit::icon_button_tinted(
                                 ui,
                                 ui_kit::Icon::Split,
                                 "split: the same document twice",
                                 tint,
-                                theme::TEXT,
+                                theme::text(),
                             )
                             .clicked()
                             {
@@ -459,12 +459,12 @@ impl DocsState {
             painter.rect_filled(
                 rect,
                 egui::Rounding::ZERO,
-                if hot { theme::BG_CARD } else { theme::BG_APP },
+                if hot { theme::bg_card() } else { theme::bg_app() },
             );
             painter.vline(
                 rect.center().x,
                 rect.y_range(),
-                egui::Stroke::new(1.0, if hot { theme::ACCENT } else { theme::LINE_SOFT }),
+                egui::Stroke::new(1.0, if hot { theme::accent() } else { theme::line_soft() }),
             );
             if hot {
                 ui.ctx()
@@ -511,7 +511,7 @@ impl DocsState {
                 },
                 DocRef::Journal(date) => match self.journals.get_mut(date) {
                     Some(day) => matches!(
-                        ui_journal::body(ui, vault, day),
+                        ui_journal::body(ui, vault, day, self.compact),
                         ui_journal::JournalAction::OpenCalendar
                     ),
                     None => false,
@@ -820,25 +820,27 @@ fn tab(
     // A thumb needs a taller target than a mouse pointer does.
     let pad = if compact { 11.0 } else { 5.0 };
 
+    // Flat tab: the active tab is a neutral ink step with one accent mark.
     let response = egui::Frame::none()
         .fill(if active {
-            theme::BG_APP
+            theme::bg_selected()
         } else {
             egui::Color32::TRANSPARENT
         })
+        .rounding(theme::radius_surface())
         .inner_margin(egui::Margin::symmetric(10.0, pad))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 let label = RichText::new(title).size(10.5).color(if active {
-                    theme::TEXT
+                    theme::text()
                 } else {
-                    theme::TEXT_DIM
+                    theme::text_dim()
                 });
                 if ui.add(egui::Button::new(label).frame(false)).clicked() {
                     clicked = true;
                 }
                 if dirty {
-                    ui_kit::status_dot(ui, theme::ACCENT);
+                    ui_kit::status_dot(ui, theme::accent());
                 }
                 if ui_kit::remove_button(ui, "close tab").clicked() {
                     closed = true;
@@ -855,7 +857,7 @@ fn tab(
                 egui::pos2(rect.right(), rect.top() + 1.0),
             ),
             Rounding::ZERO,
-            theme::ACCENT,
+            theme::accent(),
         );
     }
 

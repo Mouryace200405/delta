@@ -71,8 +71,8 @@ impl Metrics {
         let ppp = ctx.pixels_per_point();
         let (body, code, tiny) = ctx.fonts(|fonts| {
             (
-                fonts.glyph_width(&FontId::monospace(theme::MONO_SIZE), 'x'),
-                fonts.glyph_width(&FontId::monospace(theme::MONO_SIZE - 1.0), 'x'),
+                fonts.glyph_width(&FontId::monospace(theme::mono_size()), 'x'),
+                fonts.glyph_width(&FontId::monospace(theme::mono_size() - 1.0), 'x'),
                 fonts.glyph_width(&FontId::monospace(0.1), 'x'),
             )
         });
@@ -89,7 +89,7 @@ impl Metrics {
     fn advance(&self, size: f32) -> f32 {
         if size < 1.0 {
             self.tiny
-        } else if size < theme::MONO_SIZE - 0.5 {
+        } else if size < theme::mono_size() - 0.5 {
             self.code
         } else {
             self.body
@@ -155,10 +155,15 @@ fn editor(
     base: &std::path::Path,
     find: Find<'_>,
 ) -> EditorResult {
-    let font = FontId::monospace(theme::MONO_SIZE);
+    let text_size = theme::mono_size();
+    let font = FontId::monospace(text_size);
     let line_count = buf.lines().count().max(1);
     let digits = line_count.to_string().len().max(2) as f32;
-    let gutter_width = 12.0 + digits * 7.4;
+    let gutter_width = if theme::show_line_numbers() {
+        (12.0 + digits * 7.4) * text_size / theme::MONO_SIZE
+    } else {
+        4.0
+    };
 
     let mut result = EditorResult {
         changed: false,
@@ -240,7 +245,9 @@ fn editor(
                 // egui drops a text edit's focus when a widget above it is
                 // pressed, and this page layer is above the edit. Without this
                 // the keyboard would close on every touch of the page.
-                let page = ui.clip_rect();
+                // Only the text box itself, not the whole page: in the journal
+                // the cards above it share the same scroll area.
+                let page = output.response.rect.intersect(ui.clip_rect());
                 let press_on_page = ui.input(|input| {
                     input.pointer.any_pressed()
                         && input
@@ -314,7 +321,9 @@ fn editor(
             } else {
                 completion::close(ui.ctx(), id);
             }
-            paint_gutter(ui, &output, gutter_left, caret_line, &blocks);
+            if theme::show_line_numbers() {
+                paint_gutter(ui, &output, gutter_left, caret_line, &blocks);
+            }
 
             // The keyboard covers the bottom of the window, and a caret moved
             // by typing, by a tap or by the keyboard opening must stay in the
@@ -352,7 +361,7 @@ fn editor(
 
     if scroll {
         egui::Frame::none()
-            .fill(theme::BG_APP)
+            .fill(theme::bg_app())
             .inner_margin(margin)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
@@ -362,7 +371,7 @@ fn editor(
             });
     } else {
         egui::Frame::none()
-            .fill(theme::BG_APP)
+            .fill(theme::bg_app())
             .inner_margin(margin)
             .show(ui, |ui| body(ui, &mut result));
     }
@@ -424,9 +433,9 @@ fn mark_find(job: &mut LayoutJob, find: Find<'_>) {
             }
             let mut marked = section.format.clone();
             marked.background = if find.current == Some(start) {
-                theme::ACCENT.gamma_multiply(0.5)
+                theme::accent().gamma_multiply(0.5)
             } else {
-                theme::ACCENT.gamma_multiply(0.18)
+                theme::accent().gamma_multiply(0.18)
             };
             sections.push(egui::text::LayoutSection {
                 leading_space: 0.0,
@@ -454,10 +463,10 @@ fn styled_job(
     blocks: &[ui_blocks::Rendered],
     find: Find<'_>,
 ) -> LayoutJob {
-    let body = FontId::monospace(theme::MONO_SIZE);
-    let code = FontId::monospace(theme::MONO_SIZE - 1.0);
-    let bold = theme::bold(theme::MONO_SIZE);
-    let italic = theme::italic(theme::MONO_SIZE);
+    let body = FontId::monospace(theme::mono_size());
+    let code = FontId::monospace(theme::mono_size() - 1.0);
+    let bold = theme::bold(theme::mono_size());
+    let italic = theme::italic(theme::mono_size());
     let faces = Faces {
         body: &body,
         bold: &bold,
@@ -484,7 +493,7 @@ fn styled_job(
             let newline = if previous_collapsed {
                 hidden_line()
             } else {
-                format(&body, theme::TEXT)
+                format(&body, theme::text())
             };
             job.append("\n", 0.0, newline);
         }
@@ -511,7 +520,7 @@ fn styled_job(
             // must reach the galley verbatim or TextEdit cursor indices drift.
             let bg = fence_bg();
             let marker = if editing {
-                format_bg(&body, theme::GUTTER, bg)
+                format_bg(&body, theme::gutter(), bg)
             } else {
                 TextFormat {
                     font_id: body.clone(),
@@ -527,9 +536,9 @@ fn styled_job(
             let rest = &line[indent_len + 3..];
             if !rest.is_empty() {
                 let rest_fmt = if editing {
-                    format_bg(&code, theme::GUTTER, bg)
+                    format_bg(&code, theme::gutter(), bg)
                 } else {
-                    format_bg(&code, theme::TEXT_DIM, bg)
+                    format_bg(&code, theme::text_dim(), bg)
                 };
                 job.append(rest, 0.0, rest_fmt);
             }
@@ -541,41 +550,58 @@ fn styled_job(
             continue;
         }
         if !indent.is_empty() {
-            job.append(indent, 0.0, format(&body, theme::TEXT));
+            job.append(indent, 0.0, format(&body, theme::text()));
         }
         if trimmed.is_empty() {
             continue;
         }
 
         if let Some(level) = heading_level(trimmed) {
-            let size = match level {
-                1 => 18.0,
-                2 => 16.0,
-                3 => 14.5,
-                4 => 13.5,
-                _ => 13.0,
-            };
+            // Headings keep their offsets above the body size, so a larger
+            // or smaller editor text keeps the same hierarchy.
+            let size = theme::mono_size()
+                + match level {
+                    1 => 5.0,
+                    2 => 3.0,
+                    3 => 1.5,
+                    4 => 0.5,
+                    _ => 0.0,
+                };
             let font = FontId::monospace(size);
+            let bold_font = theme::bold(size);
+            let italic_font = theme::italic(size);
+            let code_font = FontId::monospace((size - 1.0).max(theme::mono_size() - 1.0));
+            let heading = Faces {
+                body: &font,
+                bold: &bold_font,
+                italic: &italic_font,
+                code: &code_font,
+            };
             // `## ` — hashes plus the space `heading_level` guarantees.
             let split = (level + 1).min(trimmed.len());
             job.append(&trimmed[..split], 0.0, syntax(&body, editing));
-            job.append(&trimmed[split..], 0.0, format(&font, theme::TEXT));
+            // Inline marks inside a heading work like they do on a plain line.
+            push_inline(
+                &mut job,
+                &trimmed[split..],
+                &heading,
+                theme::text(),
+                editing,
+                false,
+            );
             continue;
         }
 
         if let Some(done) = task_state(trimmed) {
-            // Tasks render as a real checklist in both states: the bullet slot
-            // (`- `) stays two columns wide for the painted box, while `[ ]`
-            // takes no width at all. The text sits right after the box instead
-            // of five columns in, and the line never jumps when focused.
+            // Tasks render as a real checklist in both states. The bullet slot
+            // (`- `) stays two columns wide for the painted box, and `[ ] `
+            // takes no width, so the task text starts exactly where bullet
+            // text starts, on a line at the start of the note or indented.
             job.append(&trimmed[..2], 0.0, ghost(&body, false));
-            job.append(&trimmed[2..5], 0.0, syntax(&body, false));
             let rest = &trimmed[5..];
             let gap = usize::from(rest.starts_with(' '));
-            if gap == 1 {
-                job.append(&rest[..1], 0.0, format(&body, theme::TEXT));
-            }
-            let color = if done { theme::TEXT_FAINT } else { theme::TEXT };
+            job.append(&trimmed[2..5 + gap], 0.0, syntax(&body, false));
+            let color = if done { theme::text_faint() } else { theme::text() };
             push_inline(&mut job, &rest[gap..], &faces, color, editing, done);
             continue;
         }
@@ -587,7 +613,7 @@ fn styled_job(
                 &mut job,
                 &trimmed[2..],
                 &faces,
-                theme::TEXT,
+                theme::text(),
                 editing,
                 false,
             );
@@ -600,7 +626,7 @@ fn styled_job(
                 &mut job,
                 &trimmed[digits..],
                 &faces,
-                theme::TEXT,
+                theme::text(),
                 editing,
                 false,
             );
@@ -610,15 +636,15 @@ fn styled_job(
         if let Some((color, marker_end)) = callout_head(trimmed) {
             // `> [!note] Title`: a coloured label, then a bold title. The body
             // of the callout is painted as a tinted card by `paint_blocks`.
-            let label = theme::bold(theme::MONO_SIZE);
+            let label = theme::bold(theme::mono_size());
             job.append("> ", 0.0, ghost(&body, editing));
             job.append(&trimmed[2..marker_end], 0.0, format(&label, color));
             let after = &trimmed[marker_end..];
             let title = after.trim_start();
             if !title.is_empty() {
                 let gap = after.len() - title.len();
-                job.append(&after[..gap], 0.0, format(&body, theme::TEXT));
-                job.append(title, 0.0, format(&label, theme::TEXT));
+                job.append(&after[..gap], 0.0, format(&body, theme::text()));
+                job.append(title, 0.0, format(&label, theme::text()));
             }
             continue;
         }
@@ -626,7 +652,7 @@ fn styled_job(
         if let Some(rest) = trimmed.strip_prefix("> ") {
             // Keep the marker's width so the painted quote bar has room.
             job.append("> ", 0.0, ghost(&body, editing));
-            push_inline(&mut job, rest, &faces, theme::TEXT_DIM, editing, false);
+            push_inline(&mut job, rest, &faces, theme::text_dim(), editing, false);
             continue;
         }
 
@@ -640,7 +666,7 @@ fn styled_job(
             continue;
         }
 
-        push_inline(&mut job, trimmed, &faces, theme::TEXT, editing, false);
+        push_inline(&mut job, trimmed, &faces, theme::text(), editing, false);
     }
 
     mark_find(&mut job, find);
@@ -732,18 +758,18 @@ fn push_table_row(
 ) {
     let sep = *kind == TableKind::Sep;
     let header = *kind == TableKind::Header;
-    let header_font = if header { theme::bold(theme::MONO_SIZE) } else { body.clone() };
+    let header_font = if header { theme::bold(theme::mono_size()) } else { body.clone() };
     let cell_faces = Faces {
         body: &header_font,
         bold: faces.bold,
         italic: faces.italic,
         code: faces.code,
     };
-    let color = theme::TEXT;
+    let color = theme::text();
 
     // Simulated x position inside the row (indent already occupies the line).
     let mut cursor = 0.0f32;
-    metrics.eat(&mut cursor, indent, theme::MONO_SIZE);
+    metrics.eat(&mut cursor, indent, theme::mono_size());
 
     let mut start = 0usize;
     let mut col = 0usize;
@@ -771,11 +797,11 @@ fn push_table_row(
             let lead = cell_start + target as f32 * metrics.body - cursor;
             job.append("|", lead, ghost(body, editing));
             cursor += lead;
-            metrics.eat(&mut cursor, "|", theme::MONO_SIZE);
+            metrics.eat(&mut cursor, "|", theme::mono_size());
             col += 1;
         } else {
             job.append("|", 0.0, ghost(body, editing));
-            metrics.eat(&mut cursor, "|", theme::MONO_SIZE);
+            metrics.eat(&mut cursor, "|", theme::mono_size());
         }
         start = idx + 1;
     }
@@ -871,7 +897,7 @@ fn format(font: &FontId, color: Color32) -> TextFormat {
 }
 
 fn fence_bg() -> Color32 {
-    theme::BG_CARD
+    theme::bg_card()
 }
 
 fn format_bg(font: &FontId, color: Color32, bg: Color32) -> TextFormat {
@@ -899,7 +925,7 @@ fn styled(font: &FontId, color: Color32, struck: bool) -> TextFormat {
 /// Punctuation that disappears when the caret is elsewhere.
 fn syntax(font: &FontId, editing: bool) -> TextFormat {
     if editing {
-        format(font, theme::GUTTER)
+        format(font, theme::gutter())
     } else {
         TextFormat {
             font_id: FontId::monospace(0.1),
@@ -912,7 +938,7 @@ fn syntax(font: &FontId, editing: bool) -> TextFormat {
 /// Punctuation that must keep its width (the box/bar/rule is painted in it).
 fn ghost(font: &FontId, editing: bool) -> TextFormat {
     if editing {
-        format(font, theme::GUTTER)
+        format(font, theme::gutter())
     } else {
         TextFormat {
             font_id: font.clone(),
@@ -931,13 +957,13 @@ fn callout_head(line: &str) -> Option<(Color32, usize)> {
         return None;
     }
     let color = match name.as_str() {
-        "note" | "info" | "abstract" | "summary" | "todo" | "question" | "help" => theme::ACCENT,
-        "tip" | "hint" | "important" | "success" | "check" | "done" => theme::OK,
-        "warning" | "caution" | "attention" => theme::WARN,
-        "danger" | "error" | "failure" | "fail" | "bug" | "missing" => theme::DANGER,
-        "example" => theme::MATH,
-        "quote" | "cite" => theme::TEXT_DIM,
-        _ => theme::ACCENT,
+        "note" | "info" | "abstract" | "summary" | "todo" | "question" | "help" => theme::accent(),
+        "tip" | "hint" | "important" | "success" | "check" | "done" => theme::ok(),
+        "warning" | "caution" | "attention" => theme::warn(),
+        "danger" | "error" | "failure" | "fail" | "bug" | "missing" => theme::danger(),
+        "example" => theme::math(),
+        "quote" | "cite" => theme::text_dim(),
+        _ => theme::accent(),
     };
     Some((color, close + 5))
 }
@@ -975,9 +1001,9 @@ fn push_inline(
     let bold = styled(faces.bold, color, struck);
     let italic = styled(faces.italic, color, struck);
     let strike = styled(faces.body, color, true);
-    // `==marked==` gets a soft amber wash behind the words.
+    // `==marked==` gets a soft accent wash behind the words.
     let marked = TextFormat {
-        background: Color32::from_rgba_unmultiplied(0xe5, 0xc0, 0x7b, 52),
+        background: theme::tint(theme::accent(), 44),
         ..styled(faces.body, color, struck)
     };
 
@@ -1056,7 +1082,7 @@ fn inline_math(job: &mut LayoutJob, rest: &str, faces: &Faces, editing: bool) ->
         0.0,
         TextFormat {
             font_id: faces.italic.clone(),
-            color: theme::MATH,
+            color: theme::math(),
             ..Default::default()
         },
     );
@@ -1073,8 +1099,8 @@ fn inline_code(job: &mut LayoutJob, rest: &str, faces: &Faces, editing: bool) ->
         0.0,
         TextFormat {
             font_id: faces.code.clone(),
-            color: theme::ACCENT_SOFT,
-            background: theme::BG_CARD,
+            color: theme::accent_soft(),
+            background: theme::bg_card(),
             ..Default::default()
         },
     );
@@ -1113,7 +1139,7 @@ fn wiki(job: &mut LayoutJob, rest: &str, faces: &Faces, editing: bool) -> Option
     job.append(
         &after[..end],
         0.0,
-        styled(faces.bold, theme::ACCENT, false),
+        styled(faces.bold, theme::accent(), false),
     );
     job.append("]]", 0.0, syntax(faces.body, editing));
     Some(2 + end + 2)
@@ -1140,8 +1166,8 @@ fn link(job: &mut LayoutJob, rest: &str, faces: &Faces, editing: bool) -> Option
         0.0,
         TextFormat {
             font_id: faces.body.clone(),
-            color: theme::ACCENT,
-            underline: Stroke::new(1.0, theme::ACCENT),
+            color: theme::accent(),
+            underline: Stroke::new(1.0, theme::accent()),
             ..Default::default()
         },
     );
@@ -1159,7 +1185,7 @@ fn image(job: &mut LayoutJob, rest: &str, faces: &Faces, editing: bool) -> Optio
 
     let consumed = close + end + 5;
     job.append("![", 0.0, syntax(faces.body, editing));
-    job.append(alt, 0.0, styled(faces.italic, theme::ACCENT_SOFT, false));
+    job.append(alt, 0.0, styled(faces.italic, theme::accent_soft(), false));
     job.append(&rest[2 + close..consumed], 0.0, syntax(faces.body, editing));
     Some(consumed)
 }
@@ -1213,14 +1239,14 @@ pub(crate) fn cell_job(
         if let Some(done) = task_state(cell) {
             marker = 5;
             struck = done;
-            rest_color = if done { theme::TEXT_FAINT } else { color };
+            rest_color = if done { theme::text_faint() } else { color };
         } else if is_bullet(cell) {
             marker = 2;
         } else if let Some(len) = ordered_marker(cell) {
             marker = len;
         } else if cell.starts_with("> ") {
             marker = 2;
-            rest_color = theme::TEXT_DIM;
+            rest_color = theme::text_dim();
         }
         if marker > 0 {
             job.append(&cell[..marker], 0.0, syntax(faces.body, editing));
@@ -1280,7 +1306,11 @@ const HOLD: f64 = 0.45;
 /// - a finger held still selects the word under it, and the copy menu appears
 ///   over that word (see `ui_notes`).
 fn touch_layer(ui: &mut egui::Ui, id: egui::Id, output: &TextEditOutput, buf: &str) {
-    let view = ui.clip_rect();
+    // The touch layer covers the text box only. A scroll area's clip rect is
+    // the whole viewport, and in the journal that would put the free-writing
+    // layer over the morning and todo cards above it: every tap there would
+    // move the caret in the free writing instead.
+    let view = output.response.rect.intersect(ui.clip_rect());
     // Not focusable: a press on the page must never take the keyboard away
     // from the note.
     let touch = Sense {
@@ -1431,10 +1461,10 @@ fn selection_handles(ui: &mut egui::Ui, id: egui::Id, output: &TextEditOutput) {
     for (line, head_at) in [(first, first_head), (last, last_head)] {
         painter.line_segment(
             [egui::pos2(head_at.x, line.bottom()), head_at],
-            Stroke::new(2.0, theme::ACCENT),
+            Stroke::new(2.0, theme::accent()),
         );
-        painter.circle_filled(head_at, head, theme::ACCENT);
-        painter.circle_stroke(head_at, head, Stroke::new(1.0, theme::BG_APP));
+        painter.circle_filled(head_at, head, theme::accent());
+        painter.circle_stroke(head_at, head, Stroke::new(1.0, theme::bg_app()));
     }
 }
 
@@ -1527,7 +1557,7 @@ fn paint_selection_band(
     let start = output.galley.from_ccursor(egui::text::CCursor::new(from));
     let end = output.galley.from_ccursor(egui::text::CCursor::new(to));
     let (min, max) = (start.rcursor, end.rcursor);
-    let color = theme::ACCENT.gamma_multiply(0.32);
+    let color = theme::accent().gamma_multiply(0.32);
     let mut shapes = Vec::new();
     for row_index in min.row..=max.row {
         let Some(row) = output.galley.rows.get(row_index) else {
@@ -1687,17 +1717,19 @@ fn paint_blocks(
         if let Some(done) = task_state(trimmed) {
             // A checklist is always a checklist: the box stays visible (and
             // clickable) on the caret line too, so ticking never needs an `x`.
+            // The box starts where the line's text starts (clear of the line
+            // number) and is small enough to leave a real gap before the text,
+            // which starts in the same column as bullet text.
             let indent_chars = text.chars().count() - trimmed.chars().count();
             let Some(marker) = row.glyphs.get(indent_chars) else {
                 continue;
             };
-            let box_left = output.galley_pos.x + marker.pos.x + 0.5;
             let center = egui::pos2(
-                box_left + 5.5,
+                output.galley_pos.x + marker.pos.x + 5.25,
                 top + row.rect.height() * 0.5,
             );
-            let color = if done { theme::ACCENT } else { theme::TEXT_DIM };
-            let box_rect = egui::Rect::from_center_size(center, egui::vec2(11.0, 11.0));
+            let color = if done { theme::accent() } else { theme::text_dim() };
+            let box_rect = egui::Rect::from_center_size(center, egui::vec2(8.0, 8.0));
             let resp = ui.interact(
                 box_rect.expand(4.0),
                 ui.id().with(("task", line, text)),
@@ -1714,25 +1746,25 @@ fn paint_blocks(
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            painter.rect_filled(box_rect, egui::Rounding::same(2.0), theme::BG_APP);
+            painter.rect_filled(box_rect, egui::Rounding::same(2.0), theme::bg_app());
             painter.rect_stroke(
                 box_rect,
                 egui::Rounding::same(2.0),
                 Stroke::new(1.0, color),
             );
             if done {
-                let tick = Stroke::new(1.4, color);
+                let tick = Stroke::new(1.3, color);
                 painter.line_segment(
                     [
-                        egui::pos2(box_rect.left() + 2.2, center.y),
-                        egui::pos2(box_rect.left() + 4.6, box_rect.bottom() - 2.6),
+                        egui::pos2(box_rect.left() + 1.6, center.y + 0.2),
+                        egui::pos2(box_rect.left() + 3.4, box_rect.bottom() - 2.0),
                     ],
                     tick,
                 );
                 painter.line_segment(
                     [
-                        egui::pos2(box_rect.left() + 4.6, box_rect.bottom() - 2.6),
-                        egui::pos2(box_rect.right() - 2.2, box_rect.top() + 2.6),
+                        egui::pos2(box_rect.left() + 3.4, box_rect.bottom() - 2.0),
+                        egui::pos2(box_rect.right() - 1.4, box_rect.top() + 2.0),
                     ],
                     tick,
                 );
@@ -1752,7 +1784,7 @@ fn paint_blocks(
             if let Some(g) = row.glyphs.get(indent_chars) {
                 let cx = output.galley_pos.x + g.pos.x + g.advance_width * 0.5;
                 let cy = top + row.rect.height() * 0.56;
-                painter.circle_filled(egui::pos2(cx, cy), 2.2, theme::TEXT_DIM);
+                painter.circle_filled(egui::pos2(cx, cy), 2.2, theme::text_dim());
             }
         } else if ordered_marker(trimmed).is_some() {
             let indent_chars = text.chars().count() - trimmed.chars().count();
@@ -1762,8 +1794,8 @@ fn paint_blocks(
                     egui::pos2(output.galley_pos.x + g.pos.x, top + row.rect.height() * 0.5),
                     Align2::LEFT_CENTER,
                     format!("{num}."),
-                    FontId::monospace(theme::MONO_SIZE),
-                    theme::TEXT_DIM,
+                    FontId::monospace(theme::mono_size()),
+                    theme::text_dim(),
                 );
             }
         } else if trimmed.starts_with("> ") && callouts.get(line0).copied().flatten().is_none() {
@@ -1781,14 +1813,14 @@ fn paint_blocks(
                     egui::pos2(text_end.min(clip.right()), bottom),
                 ),
                 egui::Rounding::ZERO,
-                theme::tint(theme::ACCENT, 10),
+                theme::tint(theme::accent(), 10),
             );
             painter.line_segment(
                 [
                     egui::pos2(left + 1.0, top + 2.0),
                     egui::pos2(left + 1.0, bottom - 2.0),
                 ],
-                Stroke::new(2.0, theme::ACCENT),
+                Stroke::new(2.0, theme::accent()),
             );
         } else if is_rule(trimmed) {
             let y = top + row.rect.height() * 0.5;
@@ -1797,7 +1829,7 @@ fn paint_blocks(
                     egui::pos2(left, y),
                     egui::pos2(left + output.galley.rect.width(), y),
                 ],
-                Stroke::new(1.0, theme::LINE_SOFT),
+                Stroke::new(1.0, theme::line_soft()),
             );
         } else if is_table_row(trimmed) {
             paint_table_row(ui, output, row, &line_refs, line0, top, bottom);
@@ -1953,7 +1985,7 @@ fn paint_table_grips(
                 painter.rect_filled(
                     bar,
                     egui::Rounding::same(1.0),
-                    if hot { theme::ACCENT } else { theme::LINE_SOFT },
+                    if hot { theme::accent() } else { theme::line_soft() },
                 );
                 if hot {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1964,14 +1996,14 @@ fn paint_table_grips(
                 Align2::CENTER_CENTER,
                 "+",
                 FontId::monospace(9.0),
-                if row_hot { theme::TEXT } else { theme::TEXT_DIM },
+                if row_hot { theme::text() } else { theme::text_dim() },
             );
             painter.text(
                 column_bar.center(),
                 Align2::CENTER_CENTER,
                 "+",
                 FontId::monospace(9.0),
-                if column_hot { theme::TEXT } else { theme::TEXT_DIM },
+                if column_hot { theme::text() } else { theme::text_dim() },
             );
             if add_row.clicked() {
                 resize = Some((frame.first, frame.rows + 1, frame.columns));
@@ -2039,7 +2071,7 @@ fn paint_table_grips(
         painter.rect_filled(
             rect,
             egui::Rounding::same(2.0),
-            if active { theme::BG_ACTIVE } else { theme::BG_CARD },
+            if active { theme::bg_active() } else { theme::bg_card() },
         );
         painter.rect_stroke(
             rect,
@@ -2047,14 +2079,14 @@ fn paint_table_grips(
             Stroke::new(
                 1.0,
                 if active {
-                    theme::ACCENT
+                    theme::accent()
                 } else {
-                    theme::LINE_SOFT
+                    theme::line_soft()
                 },
             ),
         );
         // Four dots, the grip's promise: pull it for more cells.
-        let dot = if active { theme::ACCENT } else { theme::TEXT_DIM };
+        let dot = if active { theme::accent() } else { theme::text_dim() };
         for x in [-2.6f32, 2.6] {
             for y in [-2.6f32, 2.6] {
                 painter.circle_filled(rect.center() + egui::vec2(x, y), 1.15, dot);
@@ -2065,7 +2097,7 @@ fn paint_table_grips(
             let galley = painter.layout_no_wrap(
                 format!("{rows} x {columns}"),
                 FontId::monospace(10.0),
-                theme::TEXT,
+                theme::text(),
             );
             // The label goes to the left, so it never runs off the right edge.
             let at = egui::pos2(
@@ -2073,13 +2105,13 @@ fn paint_table_grips(
                 rect.center().y - galley.size().y * 0.5,
             );
             let box_rect = egui::Rect::from_min_size(at, galley.size()).expand(4.0);
-            painter.rect_filled(box_rect, egui::Rounding::same(2.0), theme::BG_CARD);
+            painter.rect_filled(box_rect, egui::Rounding::same(2.0), theme::bg_card());
             painter.rect_stroke(
                 box_rect,
                 egui::Rounding::same(2.0),
-                Stroke::new(1.0, theme::LINE_SOFT),
+                Stroke::new(1.0, theme::line_soft()),
             );
-            painter.galley(at, galley, theme::TEXT);
+            painter.galley(at, galley, theme::text());
         }
     }
     resize
@@ -2201,14 +2233,14 @@ fn paint_fence_copy(
         let copied = copied_at.is_some_and(|t| now - t < 1.5);
         let label = if copied { "copied" } else { "copy" };
 
-        painter.rect_filled(badge, egui::Rounding::ZERO, theme::BG_CARD);
-        painter.rect_stroke(badge, egui::Rounding::ZERO, Stroke::new(1.0, theme::LINE_SOFT));
+        painter.rect_filled(badge, theme::radius_control(), theme::bg_control());
+        painter.rect_stroke(badge, theme::radius_sm(), Stroke::new(1.0, theme::line_soft()));
         painter.text(
             badge.center(),
             Align2::CENTER_CENTER,
             label,
             FontId::monospace(9.0),
-            theme::TEXT_DIM,
+            theme::text_dim(),
         );
 
         let resp = ui.interact(badge, id, Sense::click());
@@ -2334,7 +2366,7 @@ fn normalize_link_url(url: &str) -> Option<String> {
 
 fn paint_table_row(ui: &egui::Ui, output: &TextEditOutput, row: &egui::epaint::text::Row, lines: &[&str], line_idx: usize, top: f32, bottom: f32) {
     let painter = ui.painter();
-    let stroke = Stroke::new(1.0, theme::LINE_SOFT);
+    let stroke = Stroke::new(1.0, theme::line_soft());
     let pipe_x: Vec<f32> = row.glyphs.iter()
         .filter(|g| g.chr == '|')
         .map(|g| output.galley_pos.x + g.pos.x + g.advance_width * 0.5)
@@ -2387,12 +2419,12 @@ fn highlight_code(job: &mut LayoutJob, line: &str, code: &FontId, bg: Color32, _
         "usize", "f32", "f64", "bool", "char", "str", "String", "Vec", "Option", "Result",
         "Some", "None", "Ok", "Err",
     ];
-    let violet = theme::MATH;
+    let violet = theme::math();
     let mut index = 0;
     while index < line.len() {
         let rest = &line[index..];
         if rest.starts_with("//") && !line[..index].ends_with(':') {
-            job.append(rest, 0.0, format_bg(code, theme::TEXT_FAINT, bg));
+            job.append(rest, 0.0, format_bg(code, theme::text_faint(), bg));
             return;
         }
         if rest.starts_with('"') {
@@ -2409,7 +2441,7 @@ fn highlight_code(job: &mut LayoutJob, line: &str, code: &FontId, bg: Color32, _
                 }
                 if ch == '"' { break; }
             }
-            job.append(&line[index..end], 0.0, format_bg(code, theme::OK, bg));
+            job.append(&line[index..end], 0.0, format_bg(code, theme::ok(), bg));
             index = end;
             continue;
         }
@@ -2421,7 +2453,7 @@ fn highlight_code(job: &mut LayoutJob, line: &str, code: &FontId, bg: Color32, _
                 if c.is_ascii_alphanumeric() || c == '_' { end += c.len_utf8(); } else { break; }
             }
             let word = &line[index..end];
-            let color = if keywords.contains(&word) { theme::ACCENT } else if types.contains(&word) { violet } else { theme::TEXT_DIM };
+            let color = if keywords.contains(&word) { theme::accent() } else if types.contains(&word) { violet } else { theme::text_dim() };
             job.append(word, 0.0, format_bg(code, color, bg));
             index = end;
             continue;
@@ -2432,11 +2464,11 @@ fn highlight_code(job: &mut LayoutJob, line: &str, code: &FontId, bg: Color32, _
                 let c = line[end..].chars().next().unwrap();
                 if c.is_ascii_digit() { end += c.len_utf8(); } else { break; }
             }
-            job.append(&line[index..end], 0.0, format_bg(code, theme::WARN, bg));
+            job.append(&line[index..end], 0.0, format_bg(code, theme::warn(), bg));
             index = end;
             continue;
         }
-        job.append(&line[index..index + ch.len_utf8()], 0.0, format_bg(code, theme::TEXT_DIM, bg));
+        job.append(&line[index..index + ch.len_utf8()], 0.0, format_bg(code, theme::text_dim(), bg));
         index += ch.len_utf8();
     }
 }
@@ -2488,17 +2520,17 @@ fn paint_gutter(
     let painter = ui.painter().with_clip_rect(clip);
 
     // Gutter band and the hairline that divides it from the text.
-    painter.rect_filled(clip, egui::Rounding::ZERO, theme::BG_PANEL);
+    painter.rect_filled(clip, egui::Rounding::ZERO, theme::bg_panel());
     painter.rect_filled(
         egui::Rect::from_min_max(
             egui::pos2(left - 1.0, clip.top()),
             egui::pos2(left, clip.bottom()),
         ),
         egui::Rounding::ZERO,
-        theme::LINE_SOFT,
+        theme::line_soft(),
     );
 
-    let number_font = FontId::monospace(10.5);
+    let number_font = FontId::monospace(10.5 * theme::mono_size() / theme::MONO_SIZE);
     let row_map = row_line_map(&output.galley.rows);
 
     for (ri, row) in output.galley.rows.iter().enumerate() {
@@ -2508,15 +2540,35 @@ fn paint_gutter(
         if !row_line.first {
             continue;
         }
-        // A drawn block has no line numbers: its rows are collapsed to one.
-        if ui_blocks::collapse(row_line.line0, blocks).is_some() {
+        // A drawn block (picture, table, diagram) collapses to one tall row.
+        // It still gets the number of its first line, at the top of that row.
+        let block = blocks
+            .iter()
+            .find(|block| row_line.line0 >= block.first && row_line.line0 <= block.last);
+        if let Some(block) = block {
+            if row_line.line0 != block.last {
+                continue;
+            }
+            let number = block.first + 1;
+            let color = if number == active_line {
+                theme::text()
+            } else {
+                theme::gutter()
+            };
+            painter.text(
+                egui::pos2(left - 8.0, output.galley_pos.y + row.rect.top() + 2.0),
+                Align2::RIGHT_TOP,
+                number.to_string(),
+                number_font.clone(),
+                color,
+            );
             continue;
         }
         let number = row_line.line0 + 1;
         let color = if number == active_line {
-            theme::TEXT
+            theme::text()
         } else {
-            theme::GUTTER
+            theme::gutter()
         };
         // An empty document's row has no glyphs and so no height; it still
         // deserves its number, centred on a nominal line.
@@ -2545,9 +2597,9 @@ fn paint_gutter(
             "1",
             number_font,
             if active_line == 1 {
-                theme::TEXT
+                theme::text()
             } else {
-                theme::GUTTER
+                theme::gutter()
             },
         );
     }
@@ -2587,9 +2639,9 @@ mod tests {
     fn a_callout_head_reads_its_type_and_title() {
         let line = "> [!note] Getting there";
         let (color, marker_end) = callout_head(line).expect("a callout");
-        assert_eq!(color, theme::ACCENT);
+        assert_eq!(color, theme::accent());
         assert_eq!(&line[..marker_end], "> [!note]");
-        assert_eq!(callout_head("> [!danger] Stop").expect("a callout").0, theme::DANGER);
+        assert_eq!(callout_head("> [!danger] Stop").expect("a callout").0, theme::danger());
         assert!(callout_head("> plain quote").is_none());
     }
 
@@ -2597,8 +2649,8 @@ mod tests {
     fn a_callout_ends_at_the_first_line_that_is_not_a_quote() {
         let lines = ["> [!tip] Hi", "> body", "", "after", "> other quote"];
         let colors = callout_lines(&lines);
-        assert_eq!(colors[0], Some(theme::OK));
-        assert_eq!(colors[1], Some(theme::OK));
+        assert_eq!(colors[0], Some(theme::ok()));
+        assert_eq!(colors[1], Some(theme::ok()));
         assert_eq!(colors[2], None);
         assert_eq!(colors[3], None);
         assert_eq!(colors[4], None);
@@ -2607,7 +2659,7 @@ mod tests {
     #[test]
     fn inline_math_reads_in_the_math_colour() {
         let job = markdown_job("a $x^2$ and `code`", 900.0, 99);
-        assert_eq!(section(&job, "x^2").color, theme::MATH);
+        assert_eq!(section(&job, "x^2").color, theme::math());
         assert!(section(&job, "$").font_id.size < 1.0, "the dollars hide");
     }
 
@@ -2797,7 +2849,7 @@ mod tests {
         let mut out = Vec::new();
         for shape in shapes {
             if let egui::Shape::LineSegment { points, stroke } = shape {
-                if matches!(stroke.color, egui::epaint::ColorMode::Solid(color) if color == theme::ACCENT)
+                if matches!(stroke.color, egui::epaint::ColorMode::Solid(color) if color == theme::accent())
                 {
                     out.push(*points);
                 }
@@ -2973,10 +3025,10 @@ mod tests {
         assert_eq!(section_texts(&job)[0], "## ");
         assert_eq!(section(&job, "## ").color, Color32::TRANSPARENT);
         assert_eq!(section(&job, "- ").color, Color32::TRANSPARENT);
-        // The box keeps the bullet slot; `[ ]` itself takes no width so the
-        // task text sits right after the painted box.
-        assert_eq!(section(&job, "[ ]").color, Color32::TRANSPARENT);
-        assert!(section(&job, "[ ]").font_id.size < 1.0);
+        // The box keeps the bullet slot; `[ ] ` takes no width so the task text
+        // starts in the same column as bullet text, right after the box.
+        assert_eq!(section(&job, "[ ] ").color, Color32::TRANSPARENT);
+        assert!(section(&job, "[ ] ").font_id.size < 1.0);
         assert_eq!(section(&job, "**").color, Color32::TRANSPARENT);
     }
 
@@ -2986,29 +3038,50 @@ mod tests {
         let job = markdown_job("- [ ] task", 900.0, 1);
         assert_eq!(section_texts(&job)[0], "- ");
         assert_eq!(section(&job, "- ").color, Color32::TRANSPARENT);
-        assert_eq!(section(&job, "[ ]").color, Color32::TRANSPARENT);
-        assert_eq!(section(&job, "[ ]").font_id.size, 0.1);
+        assert_eq!(section(&job, "[ ] ").color, Color32::TRANSPARENT);
+        assert_eq!(section(&job, "[ ] ").font_id.size, 0.1);
     }
 
     #[test]
     fn markers_are_visible_on_the_cursor_line() {
         let job = markdown_job("## Title", 900.0, 1);
         assert_eq!(section_texts(&job)[0], "## ");
-        assert_eq!(section(&job, "## ").color, theme::GUTTER);
+        assert_eq!(section(&job, "## ").color, theme::gutter());
 
         let job = markdown_job("a **b** c", 900.0, 1);
-        assert_eq!(section(&job, "**").color, theme::GUTTER);
+        assert_eq!(section(&job, "**").color, theme::gutter());
 
         let job = markdown_job("> quote", 900.0, 1);
-        assert_eq!(section(&job, "> ").color, theme::GUTTER);
+        assert_eq!(section(&job, "> ").color, theme::gutter());
+    }
+
+    #[test]
+    fn headings_style_inline_markdown() {
+        let job = markdown_job(
+            "## **Bold** and *italic* and `code` and [[Wiki]]",
+            900.0,
+            99,
+        );
+        assert_eq!(section(&job, "Bold").font_id.family, theme::bold_family());
+        assert_eq!(section(&job, "Bold").font_id.size, 16.0);
+        assert_eq!(section(&job, "italic").font_id.family, theme::italic_family());
+        assert_eq!(section(&job, "code").font_id, FontId::monospace(15.0));
+        assert_eq!(section(&job, "Wiki").font_id.family, theme::bold_family());
+        assert_eq!(section(&job, "## ").color, Color32::TRANSPARENT);
+        assert_eq!(section(&job, "**").color, Color32::TRANSPARENT);
+
+        // The caret line shows the marks dimmed, as on a body line.
+        let editing = markdown_job("##  **Bold**", 900.0, 1);
+        assert_eq!(section(&editing, "**").color, theme::gutter());
+        assert_eq!(section(&editing, "Bold").font_id, theme::bold(16.0));
     }
 
     #[test]
     fn bold_italic_and_strike_use_real_faces() {
         let job = markdown_job("a **b** c *d* e ~~f~~ g", 900.0, 99);
-        assert_eq!(section(&job, "b").font_id, theme::bold(theme::MONO_SIZE));
-        assert_eq!(section(&job, "d").font_id, theme::italic(theme::MONO_SIZE));
-        assert_eq!(section(&job, "f").strikethrough, Stroke::new(1.0, theme::TEXT));
+        assert_eq!(section(&job, "b").font_id, theme::bold(theme::mono_size()));
+        assert_eq!(section(&job, "d").font_id, theme::italic(theme::mono_size()));
+        assert_eq!(section(&job, "f").strikethrough, Stroke::new(1.0, theme::text()));
         assert_eq!(section(&job, "**").color, Color32::TRANSPARENT);
         assert_eq!(section(&job, "*").color, Color32::TRANSPARENT);
         assert_eq!(section(&job, "~~").color, Color32::TRANSPARENT);
@@ -3021,7 +3094,7 @@ mod tests {
         assert!(
             job.sections
                 .iter()
-                .all(|section| section.format.font_id != theme::italic(theme::MONO_SIZE)),
+                .all(|section| section.format.font_id != theme::italic(theme::mono_size())),
             "intra-word underscores must stay plain"
         );
     }
@@ -3029,13 +3102,13 @@ mod tests {
     #[test]
     fn links_and_images_hide_their_destination() {
         let job = markdown_job("see [site](https://example.com) and ![pic](a.png)", 900.0, 99);
-        assert_eq!(section(&job, "site").color, theme::ACCENT);
+        assert_eq!(section(&job, "site").color, theme::accent());
         assert_eq!(section(&job, "](https://example.com)").color, Color32::TRANSPARENT);
-        assert_eq!(section(&job, "pic").font_id, theme::italic(theme::MONO_SIZE));
+        assert_eq!(section(&job, "pic").font_id, theme::italic(theme::mono_size()));
         assert_eq!(section(&job, "](a.png)").color, Color32::TRANSPARENT);
         // links can contain spaces in the destination.
         let job = markdown_job("a [link]( http://x ) with spaces", 900.0, 99);
-        assert_eq!(section(&job, "link").color, theme::ACCENT);
+        assert_eq!(section(&job, "link").color, theme::accent());
         assert_eq!(section(&job, "]( http://x )").color, Color32::TRANSPARENT);
     }
 
@@ -3043,9 +3116,9 @@ mod tests {
     fn quotes_and_rules_keep_their_slot_but_hide_the_text() {
         let job = markdown_job("> quoted\n---", 900.0, 99);
         assert_eq!(section(&job, "> ").color, Color32::TRANSPARENT);
-        assert_eq!(section(&job, "> ").font_id.size, theme::MONO_SIZE);
+        assert_eq!(section(&job, "> ").font_id.size, theme::mono_size());
         assert_eq!(section(&job, "---").color, Color32::TRANSPARENT);
-        assert_eq!(section(&job, "---").font_id.size, theme::MONO_SIZE);
+        assert_eq!(section(&job, "---").font_id.size, theme::mono_size());
     }
 
     #[test]
@@ -3079,13 +3152,13 @@ mod tests {
             .iter()
             .find(|section| &job.text[section.byte_range.clone()] == "bold")
             .expect("bold run");
-        assert_eq!(bold.format.font_id, theme::bold(theme::MONO_SIZE));
+        assert_eq!(bold.format.font_id, theme::bold(theme::mono_size()));
         let italic = job
             .sections
             .iter()
             .find(|section| &job.text[section.byte_range.clone()] == "ital")
             .expect("italic run");
-        assert_eq!(italic.format.font_id, theme::italic(theme::MONO_SIZE));
+        assert_eq!(italic.format.font_id, theme::italic(theme::mono_size()));
     }
 
     #[test]
@@ -3170,9 +3243,9 @@ mod tests {
         assert_eq!(section(&job, "|").color, Color32::TRANSPARENT);
         assert_eq!(section(&job, " --- ").color, Color32::TRANSPARENT);
         // header uses bold face
-        assert_eq!(section(&job, " Feature ").font_id, theme::bold(theme::MONO_SIZE));
+        assert_eq!(section(&job, " Feature ").font_id, theme::bold(theme::mono_size()));
         // inline code inside a cell stays styled
-        assert_eq!(section(&job, "# Heading").color, theme::ACCENT_SOFT);
+        assert_eq!(section(&job, "# Heading").color, theme::accent_soft());
 
         let wide = "| Feature       | How it renders (caret elsewhere)      | How it renders (caret on line) |
 | ------------- | ------------------------------------- | ------------------------------ |
